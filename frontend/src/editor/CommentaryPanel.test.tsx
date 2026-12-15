@@ -293,4 +293,33 @@ describe('CommentaryPanel', () => {
       expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(!applyEnabled);
     }
   });
+
+  it('dates a fact-check and asks for a new one once the text it read has changed', async () => {
+    const parentBodySha256 = 'f776aa8a5c52d592430b3d43de7810eac11e5de6dd7f9857e4d65bb4bc6a7692';
+    const checkOfNote: CommentarySummary = {
+      ...summaryCommentary,
+      id: 'fact-check-1',
+      body: 'Looks sound.',
+      metadata: {
+        ...summaryCommentary.metadata,
+        kind: 'fact_check',
+        target_field: null,
+        task: 'fact_check',
+        fact_check_passed: true,
+        fact_checked_text_sha256: parentBodySha256,
+      },
+    };
+    mocks.listCommentary.mockResolvedValue([checkOfNote]);
+    const panel = (currentBody: string) => (
+      <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={note()} currentBody={currentBody} focusId="fact-check-1" onClose={() => {}} onApplied={() => {}} />
+    );
+    const { rerender } = render(panel('Parent body'));
+    expect(await screen.findByText(/has not changed since/)).toBeTruthy();
+    expect(screen.getAllByText(/Checked .*2026/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Text changed: check again')).toBeNull();
+
+    rerender(panel('Parent body, edited'));
+    expect(await screen.findByText('Text changed: check again')).toBeTruthy();
+    expect(screen.getByText(/run Fact-check again/)).toBeTruthy();
+  });
 });

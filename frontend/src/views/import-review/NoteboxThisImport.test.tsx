@@ -1,4 +1,4 @@
-// Notebox ▸ This import: one import's notes still to review, grouped, under "n of m reviewed";
+// Notebox ▸ This import: one import's notes still to review, grouped, under "n of m sorted";
 // "Resume review" enters it from another scope and "Resume later" leaves it.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -69,7 +69,7 @@ describe('Notebox This import', () => {
 
     const progress = await screen.findByRole('status', { name: 'Import review progress' });
     expect(within(progress).getByText(/trials\.md/)).toBeTruthy();
-    expect(within(progress).getByText('2 of 5 reviewed · 1 uncategorized · 1 possible repeat')).toBeTruthy();
+    expect(within(progress).getByText('2 of 5 sorted · 1 uncategorized · 1 possible repeat')).toBeTruthy();
     // Placed and hand-written notes are not part of what is left to review.
     expect(rowTitles()).toEqual(['Trial 1 again', 'Trial 1', 'Loose thought']);
     expect(groupHeadingTexts()).toEqual(['Possible repeats1', 'trials1', 'Uncategorized1']);

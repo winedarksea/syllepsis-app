@@ -2,18 +2,10 @@
 // updated date and book position, and "Show context" to read the whole note in a peek (read-only,
 // so the review stays where it is).
 
-import { formatListDate } from '../../lib/formatDate';
-import { bookPositionLabel } from '../../editor/overlapBannerText';
-import type { BookPosition, NoteDto } from '../../types';
+import type { NoteDto } from '../../types';
+import { comparedSideMetaText, type ComparedSide } from './comparedNotes';
 import { sideExcerpts, type BodyExcerpt } from './duplicateExcerpts';
 import { noteTitleOf } from './duplicateReviewQueue';
-import type { HighlightedPassage } from './passageHighlightSegments';
-
-export interface ComparedSide {
-  note: NoteDto;
-  position: BookPosition | null;
-  passages: HighlightedPassage[];
-}
 
 const EXCERPT_ELLIPSIS = '…';
 
@@ -32,16 +24,12 @@ function ExcerptText({ excerpt }: { excerpt: BodyExcerpt }) {
 
 function ExcerptSide({ side, onShowContext }: { side: ComparedSide; onShowContext: () => void }) {
   const { excerpts, showsMatches, omittedMatchCount } = sideExcerpts(side.note.body, side.passages);
-  const updated = formatListDate(side.note.metadata.dates.updated);
   const title = noteTitleOf(side.note);
   return (
     <section className="dr-excerpt-side" aria-label={title}>
       <header className="dr-excerpt-header">
         <h3 className="dr-excerpt-title">{title}</h3>
-        <span className="dr-chapter">
-          {bookPositionLabel(side.position)}
-          {updated && ` · Updated ${updated}`}
-        </span>
+        <span className="dr-chapter">{comparedSideMetaText(side)}</span>
       </header>
       {excerpts.length === 0 && <p className="dr-excerpt dr-body-empty">(no text)</p>}
       {excerpts.length > 0 && !showsMatches && <p className="dr-excerpt-note">Opening of the note (no matched passage)</p>}

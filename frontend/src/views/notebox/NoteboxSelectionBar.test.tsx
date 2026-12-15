@@ -10,6 +10,7 @@ function renderBar(selectedCount: number) {
     running: false,
     onSelectAll: vi.fn(),
     onAction: vi.fn(),
+    onCompare: vi.fn(),
     onDone: vi.fn(),
   };
   return render(<NoteboxSelectionBar selectedCount={selectedCount} {...props} />);
@@ -23,12 +24,12 @@ describe('NoteboxSelectionBar', () => {
     expect(countRegion.textContent).toBe('0 selected');
 
     rerender(<NoteboxSelectionBar selectedCount={1} allListedSelected={false} running={false}
-      onSelectAll={vi.fn()} onAction={vi.fn()} onDone={vi.fn()} />);
+      onSelectAll={vi.fn()} onAction={vi.fn()} onCompare={vi.fn()} onDone={vi.fn()} />);
     expect(screen.getByRole('status')).toBe(countRegion);
     expect(countRegion.textContent).toBe('1 selected');
 
     rerender(<NoteboxSelectionBar selectedCount={2} allListedSelected={false} running={false}
-      onSelectAll={vi.fn()} onAction={vi.fn()} onDone={vi.fn()} />);
+      onSelectAll={vi.fn()} onAction={vi.fn()} onCompare={vi.fn()} onDone={vi.fn()} />);
     expect(countRegion.textContent).toBe('2 selected');
   });
 });

@@ -13,7 +13,7 @@ import { useListSortPreference } from '../lib/listSortPreferenceStore';
 import { useStore } from '../lib/store';
 import { useHeldListView } from '../lib/useHeldListView';
 import type { NoteDto } from '../types';
-import { importBatchShown } from './import-review/importReviewProgress';
+import { importBatchShown, importBatchToResume } from './import-review/importReviewProgress';
 import {
   readNoteboxImportBatchPreference, writeNoteboxImportBatchPreference,
 } from './import-review/noteboxImportBatchPreference';
@@ -21,6 +21,7 @@ import { orderNotesByImportReviewGroup } from './import-review/noteboxImportGrou
 import { useCategoryLabel } from './import-review/useCategoryLabel';
 import { useImportBatchSummaries } from './import-review/useImportBatchSummaries';
 import { noteAwaitsPlacement } from './noteboxNoteState';
+import { unresolvedQuestionCountForImport, useOpenQuestions } from './open-questions/useOpenQuestions';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
 import { readNoteboxScopePreference, writeNoteboxScopePreference } from './noteboxScopePreference';
 import {
@@ -40,7 +41,7 @@ const NOTEBOX_HELD_KEY = 'notebox';
 
 /** Why the list is empty, each with its own next step (see UnsortedQueue). */
 export type NoteboxEmptyReason =
-  | 'no-notes' | 'nothing-to-place' | 'no-uncategorized-notes' | 'no-imports' | 'import-reviewed' | 'filters-exclude-all';
+  | 'no-notes' | 'nothing-to-place' | 'no-uncategorized-notes' | 'no-imports' | 'import-sorted' | 'filters-exclude-all';
 
 /** What the Notebox keeps while the editor is open, so Back shows it as it was left. Sort order is
  * not held: the persisted preference is its only source. */
@@ -93,7 +94,7 @@ function notesInScope(
 const EMPTY_SCOPE_REASONS: Record<Exclude<NoteboxScope, 'recent'>, NoteboxEmptyReason> = {
   to_place: 'nothing-to-place',
   uncategorized: 'no-uncategorized-notes',
-  this_import: 'import-reviewed',
+  this_import: 'import-sorted',
 };
 
 function emptyReasonFor(
@@ -224,6 +225,15 @@ export function useNoteboxList() {
   const importBatchSummaries = useImportBatchSummaries(importBatchRevision, !loading);
   const shownImportBatch = importBatchShown(importBatchSummaries.batches, chosenImportBatchId);
   const shownImportBatchId = shownImportBatch?.id ?? null;
+  // The review line names the shown import here and the one to resume in other scopes.
+  const { questions: openQuestions } = useOpenQuestions(importBatchRevision, importBatchSummaries.batches.length > 0);
+  const importNamedInReviewLineId = scope === 'this_import'
+    ? shownImportBatchId
+    : importBatchToResume(importBatchSummaries.batches)?.id ?? null;
+  const unresolvedQuestionCount = useMemo(
+    () => unresolvedQuestionCountForImport(openQuestions, notes, importNamedInReviewLineId),
+    [openQuestions, notes, importNamedInReviewLineId],
+  );
   const possibleRepeatNoteIds = useMemo<ReadonlySet<string>>(
     () => (shownImportBatch ? new Set(shownImportBatch.possible_repeat_note_ids) : NO_POSSIBLE_REPEATS),
     [shownImportBatch],
@@ -350,6 +360,7 @@ export function useNoteboxList() {
       batches: importBatchSummaries.batches,
       shownBatch: shownImportBatch,
       possibleRepeatNoteIds,
+      unresolvedQuestionCount,
       categoryLabel,
       chooseBatch: chooseImportBatch,
     },

@@ -16,6 +16,7 @@ import { noteListTitle } from '../lib/utils';
 import type { NoteDto } from '../types';
 import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { importReviewGroupHeadings } from './import-review/noteboxImportGroups';
+import { useNoteComparison } from './import-review/useNoteComparison';
 import { NoteboxImportReviewBar } from './import-review/NoteboxImportReviewBar';
 import { NoteboxBulkReportDialog } from './notebox/NoteboxBulkReportDialog';
 import { NoteboxCategoryPickerDialog } from './notebox/NoteboxCategoryPickerDialog';
@@ -60,8 +61,8 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
           action={{ label: 'Import notes', icon: 'upload_file', onClick: () => useStore.getState().setView('text_import') }}
         />
       );
-    case 'import-reviewed':
-      return <EmptyState title="Everything from this import is reviewed" />;
+    case 'import-sorted':
+      return <EmptyState title="Everything from this import is sorted" />;
     case 'filters-exclude-all':
       return (
         <EmptyState
@@ -81,6 +82,7 @@ export function UnsortedQueue() {
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
   const selection = useNoteboxSelection(orderedNotes);
   const bulk = useNoteboxBulkActions(list, selection);
+  const { compareNotes, compareWithMatch, comparisonDialog } = useNoteComparison(list);
 
   // The Notebox's writes change what the sidebar shows (To place count, category counts), and
   // the workspace relies on them refreshing it (sidebarRefresh.ts skips the refresh on leaving).
@@ -160,6 +162,7 @@ export function UnsortedQueue() {
           running={bulk.running}
           onSelectAll={selection.selectAllListed}
           onAction={bulk.runSelectionAction}
+          onCompare={() => compareNotes(selection.selectedNotes)}
           onDone={selection.stopSelecting}
         />
       ) : (
@@ -184,6 +187,7 @@ export function UnsortedQueue() {
         scope={scope}
         batches={importReview.batches}
         shownBatch={importReview.shownBatch}
+        unresolvedQuestionCount={importReview.unresolvedQuestionCount}
         onChooseBatch={chooseImportBatch}
         onResumeReview={resumeImportReview}
         onResumeLater={() => setScope(DEFAULT_NOTEBOX_SCOPE)}
@@ -220,6 +224,9 @@ export function UnsortedQueue() {
                       selecting={selection.selecting}
                       selected={selection.selectedNoteIds.has(note.id)}
                       actions={rowActions}
+                      onCompareWithMatch={scope === 'this_import' && importReview.possibleRepeatNoteIds.has(note.id)
+                        ? compareWithMatch
+                        : undefined}
                     />
                   </Fragment>
                 );
@@ -239,6 +246,7 @@ export function UnsortedQueue() {
           onDismiss={bulk.cancelCategoryChoice}
         />
       )}
+      {comparisonDialog}
       {bulk.reportShown && <NoteboxBulkReportDialog report={bulk.reportShown} onDismiss={bulk.dismissReport} />}
     </div>
   );

@@ -1,7 +1,8 @@
-// Wording and choices for import review progress ("8 of 23 reviewed"), shared by Notebox ▸ This
+// Wording and choices for import review progress ("8 of 23 sorted"), shared by Notebox ▸ This
 // import and the "Resume review" card on Import. Progress comes from core's `import_batches`,
-// which reads it from note state: reviewed = placed in the book, kept as reference, merged into
-// another note, or trashed.
+// which reads it from note state: sorted = placed in the book, kept as reference, merged into
+// another note, or trashed (core's field is `reviewed_count`). Sorting a note says nothing about
+// whether its claims hold: questions about notes are counted apart (open-questions/).
 
 import { formatListDate } from '../../lib/formatDate';
 import type { ImportBatchSummary } from '../../types';
@@ -16,7 +17,7 @@ export function importBatchDisplayName(batch: ImportBatchSummary): string {
 }
 
 export function importReviewProgressText(batch: ImportBatchSummary): string {
-  return `${batch.reviewed_count} of ${batch.total_count} reviewed`;
+  return `${batch.reviewed_count} of ${batch.total_count} sorted`;
 }
 
 function countText(count: number, singular: string, plural: string): string {

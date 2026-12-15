@@ -1,0 +1,74 @@
+/* The grouped preview of a large import. Cards and .ti-preview-list come from TextImportView.css. */
+
+.ti-groups {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ti-group {
+  min-inline-size: 0;
+  border: var(--stroke-hairline) solid var(--color-divider);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.ti-group__header,
+.ti-group__selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ti-group__selection {
+  margin-block-start: var(--sp-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ti-group__toggle {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-block-size: var(--touch-target-min);
+  min-inline-size: 0;
+  text-align: start;
+}
+
+.ti-group__label {
+  min-inline-size: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ti-group__count,
+.ti-group__boundaries {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where the group starts and ends, each on one line. */
+.ti-group__boundaries {
+  display: grid;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+.ti-group__boundaries > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ti-item-select {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+}

@@ -1,43 +1,26 @@
-// One review-queue pair side by side: each note's title, chapter path and body, with the passages
-// the overlap query matched marked in both. The bodies come through the normal get_note path; the
-// overlap result carries only byte ranges for the other note, resolved here against its body.
+// One review-queue pair: how the two notes overlap, the paired comparison and the pair's actions.
 // Narrow widths show matched excerpts instead (DuplicatePairExcerpts), with the full note a peek away.
 
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../../lib/api';
 import { bookPositionLabel } from '../../editor/overlapBannerText';
-import type { DuplicateReviewPair, NoteDto } from '../../types';
+import type { DuplicateReviewPair, NoteDto, OpenQuestion } from '../../types';
 import { NotePeek } from '../../components/NotePeek';
+import { FlagForReviewDialog } from '../open-questions/FlagForReviewDialog';
+import { unresolvedQuestionsAboutPair, unresolvedQuestionsText } from '../open-questions/useOpenQuestions';
+import { ComparedNoteSides } from './ComparedNoteSides';
+import { loadComparedNotes, type ComparedNotes } from './comparedNotes';
 import { DuplicatePairActions } from './DuplicatePairActions';
-import { DuplicatePairExcerpts, type ComparedSide } from './DuplicatePairExcerpts';
+import { DuplicatePairExcerpts } from './DuplicatePairExcerpts';
 import { noteTitleOf } from './duplicateReviewQueue';
-import { PassageHighlight } from './PassageHighlight';
-import type { HighlightedPassage } from './passageHighlightSegments';
 
-interface LoadedPair {
-  aNote: NoteDto;
-  bNote: NoteDto;
-  aPassages: HighlightedPassage[];
-  bPassages: HighlightedPassage[];
-  /** Set when the overlap query failed: the bodies still show, unmarked. */
-  passagesError: string | null;
-}
-
-async function loadPair(pair: DuplicateReviewPair): Promise<LoadedPair> {
-  const [aNote, bNote] = await Promise.all([api.getNote(pair.a_id), api.getNote(pair.b_id)]);
-  try {
-    const candidates = await api.overlapCandidates(pair.a_id);
-    const matches = candidates.find((candidate) => candidate.note_id === pair.b_id)?.matches ?? [];
-    return {
-      aNote,
-      bNote,
-      aPassages: matches.map((match) => ({ range: match.ranges[0], expectedText: match.query_text })),
-      bPassages: matches.map((match) => ({ range: match.ranges[1] })),
-      passagesError: null,
-    };
-  } catch (error) {
-    return { aNote, bNote, aPassages: [], bPassages: [], passagesError: String(error) };
-  }
+/** Core already read both positions for the pair; the overlap query has them only on a match. */
+async function loadPair(pair: DuplicateReviewPair): Promise<ComparedNotes> {
+  const compared = await loadComparedNotes({ kind: 'two_notes', firstNoteId: pair.a_id, secondNoteId: pair.b_id });
+  return {
+    ...compared,
+    first: { ...compared.first, positionLabel: bookPositionLabel(pair.a_position) },
+    second: { ...compared.second, positionLabel: bookPositionLabel(pair.b_position) },
+  };
 }
 
 function relationLabel(pair: DuplicateReviewPair, aTitle: string, bTitle: string): string {
@@ -52,6 +35,8 @@ export function DuplicatePairCard({
   pair,
   busy,
   compact,
+  questions,
+  onShowQuestions,
   onOpenNote,
   onLoaded,
   onMerge,
@@ -64,6 +49,9 @@ export function DuplicatePairCard({
   busy: boolean;
   /** Narrow widths: matched excerpts in one scroll area instead of two full bodies. */
   compact: boolean;
+  /** The book's questions; the card shows how many unresolved ones are about this pair. */
+  questions: readonly OpenQuestion[];
+  onShowQuestions: () => void;
   onOpenNote: (noteId: string) => void;
   /** Called with both notes once loaded (the queue's keyboard Merge needs them). */
   onLoaded?: (notes: NoteDto[]) => void;
@@ -73,10 +61,11 @@ export function DuplicatePairCard({
   onKeepBoth: () => void;
   onSkip: () => void;
 }) {
-  const [loaded, setLoaded] = useState<LoadedPair | null>(null);
+  const [loaded, setLoaded] = useState<ComparedNotes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [peekedNote, setPeekedNote] = useState<NoteDto | null>(null);
+  const [flagging, setFlagging] = useState(false);
 
   // Held in a ref so a new callback identity each render does not reload the pair.
   const onLoadedRef = useRef(onLoaded);
@@ -90,7 +79,7 @@ export function DuplicatePairCard({
       .then((result) => {
         if (cancelled) return;
         setLoaded(result);
-        onLoadedRef.current?.([result.aNote, result.bNote]);
+        onLoadedRef.current?.([result.first.note, result.second.note]);
       })
       .catch((error) => { if (!cancelled) setLoadError(String(error)); });
     return () => { cancelled = true; };
@@ -106,46 +95,45 @@ export function DuplicatePairCard({
   }
   if (!loaded) return <div className="dr-card dr-state">Loading…</div>;
 
-  const linkTarget = pair.link_from_id === pair.a_id ? loaded.bNote : loaded.aNote;
-  const linkSource = pair.link_from_id === pair.a_id ? loaded.aNote : loaded.bNote;
-  const mergeTarget = pair.merge_target_id === pair.a_id ? loaded.aNote : loaded.bNote;
-  const sides: ComparedSide[] = [
-    { note: loaded.aNote, position: pair.a_position, passages: loaded.aPassages },
-    { note: loaded.bNote, position: pair.b_position, passages: loaded.bPassages },
-  ];
+  const aNote = loaded.first.note;
+  const bNote = loaded.second.note;
+  const linkTarget = pair.link_from_id === pair.a_id ? bNote : aNote;
+  const linkSource = pair.link_from_id === pair.a_id ? aNote : bNote;
+  const mergeTarget = pair.merge_target_id === pair.a_id ? aNote : bNote;
+  const sides = [loaded.first, loaded.second];
+  const askedAboutPair = unresolvedQuestionsAboutPair(questions, pair.a_id, pair.b_id);
 
   return (
     <article className={`dr-card${compact ? ' dr-card--compact' : ''}`} aria-label="Duplicate pair">
-      <p className="dr-relation">{relationLabel(pair, noteTitleOf(loaded.aNote), noteTitleOf(loaded.bNote))}</p>
+      <p className="dr-relation">{relationLabel(pair, noteTitleOf(aNote), noteTitleOf(bNote))}</p>
+      {askedAboutPair.length > 0 && (
+        <p className="dr-relation">
+          <button type="button" className="btn btn--sm" onClick={onShowQuestions}>
+            {unresolvedQuestionsText(askedAboutPair.length)} about this pair
+          </button>
+        </p>
+      )}
       {loaded.passagesError && (
         <p className="dr-passages-error">Matched passages unavailable: {loaded.passagesError}</p>
       )}
       {compact ? (
         <DuplicatePairExcerpts sides={sides} onShowContext={setPeekedNote} />
       ) : (
-        <div className="dr-sides">
-          {sides.map(({ note, position, passages }) => (
-            <section key={note.id} className="dr-side">
-              <header className="dr-side-header">
-                <button type="button" className="dr-note-link" onClick={() => onOpenNote(note.id)}>
-                  {noteTitleOf(note)}
-                </button>
-                <span className="dr-chapter">{bookPositionLabel(position)}</span>
-              </header>
-              <PassageHighlight body={note.body} passages={passages} />
-            </section>
-          ))}
-        </div>
+        <ComparedNoteSides sides={sides} onTitleClick={(note) => onOpenNote(note.id)} />
       )}
       <DuplicatePairActions
         busy={busy}
         mergeHint={`Merge into “${noteTitleOf(mergeTarget)}”`}
         linkHint={`Add “See also: ${noteTitleOf(linkTarget)}” to “${noteTitleOf(linkSource)}”`}
-        onMerge={() => onMerge([loaded.aNote, loaded.bNote])}
+        onMerge={() => onMerge([aNote, bNote])}
+        onFlagForReview={() => setFlagging(true)}
         onLink={onLink}
         onKeepBoth={onKeepBoth}
         onSkip={onSkip}
       />
+      {flagging && (
+        <FlagForReviewDialog compared={loaded} alreadyAsked={askedAboutPair} onClose={() => setFlagging(false)} />
+      )}
       {peekedNote && (
         <NotePeek
           noteId={peekedNote.id}

@@ -14,6 +14,8 @@ import type {
 } from '../../types';
 import { ImportControls, TEXT_SOURCE } from './ImportControls';
 import { useImportPluginList } from './useImportPluginList';
+import { ImportPreviewGroupList } from './ImportPreviewGroupList';
+import { IMPORT_PREVIEW_GROUPS_CONFIG } from './importPreviewGroups';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
@@ -48,10 +50,6 @@ import './TextImportView.css';
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
 
-/** Previews beyond this many items render compact cards behind a "show all" gate. */
-const LARGE_PREVIEW_THRESHOLD = 800;
-const RENDER_CAP = 200;
-
 // The intro names plug-ins only when one can run here, so a device without any does not advertise them.
 const INTRO_WITH_IMPORT_PLUGINS =
   'Bring in text from a paste, a file, or an import plugin, preview the split, then import as notes.';
@@ -76,7 +74,6 @@ export function TextImportView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
@@ -120,7 +117,6 @@ export function TextImportView() {
         sourceChoice: sourceChoiceForNewImport(current.sourceChoice, nextSourceFileName),
       };
     });
-    setShowAll(false);
     resetLlmState();
   }, [resetLlmState, updateDraft]);
 
@@ -305,25 +301,16 @@ export function TextImportView() {
     return [...names].sort();
   }, [categories, items, preview]);
 
-  const largePreview = items.length > LARGE_PREVIEW_THRESHOLD;
-  const visibleItems = largePreview && !showAll ? items.slice(0, RENDER_CAP) : items;
+  // By the size the preview arrived with, so removing notes never switches the layout mid-review.
+  const showsGroups = (preview?.items.length ?? 0) > IMPORT_PREVIEW_GROUPS_CONFIG.listEveryNoteUpTo;
   const savedNoteIdSet = useMemo(() => new Set(savedNoteIds), [savedNoteIds]);
-  const sections = useMemo(() => importPreviewSections(items), [items]);
+  const sections = useMemo(() => (showsGroups ? [] : importPreviewSections(items)), [items, showsGroups]);
   const previewListRef = useRef<HTMLDivElement>(null);
-  const [pendingSectionJump, setPendingSectionJump] = useState<number | null>(null);
   const jumpToSection = useCallback((section: ImportPreviewSection) => {
-    // A section past the large-preview cap is not rendered yet: show all, then jump once it is.
-    if (section.firstPosition >= visibleItems.length) setShowAll(true);
-    setPendingSectionJump(section.firstPosition);
-  }, [visibleItems.length]);
-  useEffect(() => {
-    if (pendingSectionJump === null || !previewListRef.current) return;
-    const card = previewCardAt(previewListRef.current, pendingSectionJump);
-    if (!card) return;
-    card.scrollIntoView?.({ block: 'start' });
-    card.focus({ preventScroll: true });
-    setPendingSectionJump(null);
-  }, [pendingSectionJump, visibleItems]);
+    const card = previewListRef.current && previewCardAt(previewListRef.current, section.firstPosition);
+    card?.scrollIntoView?.({ block: 'start' });
+    card?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div className="ti-root">
@@ -444,25 +431,32 @@ export function TextImportView() {
                     ))}
                   </datalist>
 
-                  <div className="ti-preview-list" ref={previewListRef}>
-                    {visibleItems.map((item, position) => (
-                      <PreviewItemCard
-                        key={`${item.index}-${position}`}
-                        item={item}
-                        displayNumber={position + 1}
-                        compact={largePreview}
-                        duplicateMatches={duplicateCheck.matchesFor(item)}
-                        savedNoteIdsThisImport={savedNoteIdSet}
-                        onChange={(patch) => updateItemAt(position, patch)}
-                        onRemove={() => removeItemAt(position)}
-                      />
-                    ))}
-                  </div>
-
-                  {largePreview && !showAll && (
-                    <button className="btn ti-show-all" onClick={() => setShowAll(true)}>
-                      Show all {items.length} items
-                    </button>
+                  {showsGroups ? (
+                    <ImportPreviewGroupList
+                      key={previewGeneration}
+                      items={items}
+                      categories={categories}
+                      duplicateMatchesFor={duplicateCheck.matchesFor}
+                      savedNoteIdsThisImport={savedNoteIdSet}
+                      onChangeItem={updateItemAt}
+                      onRemoveItem={removeItemAt}
+                      onAddCategory={applySuggestion}
+                    />
+                  ) : (
+                    <div className="ti-preview-list" ref={previewListRef}>
+                      {items.map((item, position) => (
+                        <PreviewItemCard
+                          key={`${item.index}-${position}`}
+                          item={item}
+                          displayNumber={position + 1}
+                          compact={false}
+                          duplicateMatches={duplicateCheck.matchesFor(item)}
+                          savedNoteIdsThisImport={savedNoteIdSet}
+                          onChange={(patch) => updateItemAt(position, patch)}
+                          onRemove={() => removeItemAt(position)}
+                        />
+                      ))}
+                    </div>
                   )}
                 </fieldset>
               </div>
