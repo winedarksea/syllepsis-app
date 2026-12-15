@@ -98,6 +98,23 @@ describe('CollectedNotesPanel', () => {
     expect(screen.getByRole('button', { name: 'Draft with 3 links' })).toBeTruthy();
   });
 
+  it('holds the list and question still while the draft is written', async () => {
+    let failWrite: (reason: string) => void = () => {};
+    api.createNote.mockReturnValue(new Promise((_resolve, reject) => { failWrite = reject; }));
+    await openPanel();
+    const listControls = () => [
+      screen.getByRole('textbox', { name: /^Question/ }),
+      ...screen.getAllByRole('button', { name: /^(Remove|Move) “/ }),
+    ] as (HTMLInputElement | HTMLButtonElement)[];
+    expect(listControls().map((control) => control.disabled)).not.toContain(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with 3 links' }));
+    expect(listControls()).toHaveLength(10);
+    expect(listControls().map((control) => control.disabled)).not.toContain(false);
+    await waitFor(() => expect(api.createNote).toHaveBeenCalled());
+    await act(async () => failWrite('disk full'));
+    expect(listControls().map((control) => control.disabled)).not.toContain(true);
+  });
+
   it('shows no note while the categories cannot be read, and tries again', async () => {
     api.allCategories.mockRejectedValueOnce('locked file');
     render(<CollectedNotesPanelHost />);

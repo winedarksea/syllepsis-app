@@ -6,6 +6,8 @@ afterEach(cleanup);
 
 const POINTS = new Map(['a', 'b', 'c', 'd'].map((id, index) => [id, { x: index, y: index }]));
 const SEMANTIC = [['a', 'b'], ['b', 'c'], ['c', 'd']].map(([source, target]) => ({ source, target, similarity: 0.5 }));
+const PRIOR = [['a', 'b'], ['c', 'd']].map(([source, target]) => ({ source, target }));
+const NO_MEMBERS: ReadonlySet<string> = new Set();
 
 function opacities(selectedNodeId: string | null, memberIds: string[]) {
   const { container } = render(
@@ -38,5 +40,30 @@ describe('GraphEdges', () => {
     const { semantic: [inside, alsoInside, leaving] } = opacities(null, ['a', 'b', 'c']);
     expect(inside).toBe(alsoInside);
     expect(inside).toBeGreaterThan(leaving);
+  });
+
+  it('follows a changed selection and theme, with casing only under undimmed woven lines', () => {
+    const edges = (selectedNodeId: string | null, woven: boolean) => (
+      <svg>
+        <GraphEdges
+          semanticEdges={SEMANTIC} priorEdges={PRIOR} pointsById={POINTS} woven={woven}
+          selectedNodeId={selectedNodeId} selectedClusterMemberIds={NO_MEMBERS}
+        />
+      </svg>
+    );
+    const { container, rerender } = render(edges(null, true));
+    const drawn = () => ({
+      casings: [...container.querySelectorAll('.gv-edge-casing')].map((line) => line.getAttribute('x1')),
+      dimmed: [...container.querySelectorAll('.gv-prior-edge--dimmed')].map((line) => line.getAttribute('x1')),
+    });
+    expect(drawn()).toEqual({ casings: ['0', '2'], dimmed: [] });
+    rerender(edges('a', true));
+    expect(drawn()).toEqual({ casings: ['0'], dimmed: ['2'] });
+    rerender(edges('d', true));
+    expect(drawn()).toEqual({ casings: ['2'], dimmed: ['0'] });
+    rerender(edges('d', false));
+    expect(drawn()).toEqual({ casings: [], dimmed: ['0'] });
+    rerender(edges(null, true));
+    expect(drawn()).toEqual({ casings: ['0', '2'], dimmed: [] });
   });
 });

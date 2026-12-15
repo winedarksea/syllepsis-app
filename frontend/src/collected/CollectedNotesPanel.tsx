@@ -131,7 +131,7 @@ function CollectedNotesPanel() {
             {collectedNotesPhrase(leftOutKeys.length)} left out: locked, hidden, kept out of search, in Trash, merged,
             deleted or unreadable.
           </span>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={() => removeCollectedEntries(leftOutKeys)}>
+          <button type="button" className="btn btn--sm btn--ghost" disabled={drafting} onClick={() => removeCollectedEntries(leftOutKeys)}>
             {leftOutKeys.length === 1 ? 'Remove it' : 'Remove them'}
           </button>
         </div>
@@ -145,6 +145,7 @@ function CollectedNotesPanel() {
             value={question}
             placeholder="What are you comparing?"
             aria-describedby={questionHintId}
+            disabled={drafting}
             onChange={(event) => setCollectedQuestion(event.target.value)}
           />
           <span className="collected-notes-panel__hint" id={questionHintId}>Becomes the new note’s title.</span>
@@ -163,6 +164,7 @@ function CollectedNotesPanel() {
                 onRemove={() => remove(index)}
                 onMoveUp={moveNextTo(shown[index - 1])}
                 onMoveDown={moveNextTo(shown[index + 1])}
+                listLocked={drafting}
               />
             );
           })}

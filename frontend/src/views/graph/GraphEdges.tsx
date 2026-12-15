@@ -69,7 +69,8 @@ export const GraphEdges = memo(function GraphEdges({
           const dimmed = somethingSelected && !explainsSelection(edge);
           return (
             <g key={`${edge.source}:${edge.target}`}>
-              {showCasing && <line x1={source.x} y1={source.y} x2={target.x} y2={target.y} className="gv-edge-casing" />}
+              {/* No casing on a dimmed line: it would cut opaque gaps into the lines that matter. */}
+              {showCasing && !dimmed && <line x1={source.x} y1={source.y} x2={target.x} y2={target.y} className="gv-edge-casing" />}
               <line
                 x1={source.x} y1={source.y} x2={target.x} y2={target.y}
                 className={dimmed ? 'gv-prior-edge gv-prior-edge--dimmed' : 'gv-prior-edge'}
