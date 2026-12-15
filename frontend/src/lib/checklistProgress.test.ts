@@ -1,7 +1,7 @@
 // Parity with the core: the first four cases are the bodies and expectations of the tests in
 // crates/syllepsis-core/src/markdown/checklist.rs. Change both together.
 import { describe, expect, it } from 'vitest';
-import { checklistProgress } from './checklistProgress';
+import { checklistProgress, openChecklistItemTexts } from './checklistProgress';
 
 describe('checklistProgress (core parity)', () => {
   it('counts done and open items and skips cancelled', () => {
@@ -24,6 +24,20 @@ describe('checklistProgress (core parity)', () => {
     const body = '[x] not a list item\n- [!] unknown marker\n- [] empty\n-[x] no space\n'
       + '- [ x] wide\nplain [ ] text\n';
     expect(checklistProgress(body)).toEqual({ done: 0, total: 0 });
+  });
+});
+
+describe('next open item (core parity)', () => {
+  // Core's checklist_summary sends the first of these as `next_open_item`.
+  it('is the first open item that has text', () => {
+    const body = 'Plan\n- [x] measure\n- [-] dropped\n- [ ] \n- [/] run `sweep`\n- [ ] report\n';
+    expect(checklistProgress(body)).toEqual({ done: 1, total: 4 });
+    expect(openChecklistItemTexts(body)[0]).toBe('run `sweep`');
+  });
+
+  it('is absent when nothing is open', () => {
+    expect(openChecklistItemTexts('- [x] all done\n')).toEqual([]);
+    expect(openChecklistItemTexts('```\n- [ ] in code\n```\n')).toEqual([]);
   });
 });
 

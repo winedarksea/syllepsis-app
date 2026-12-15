@@ -37,6 +37,7 @@ fn unsorted_request(items: Vec<TextImportPreviewItem>) -> TextImportCommitReques
         placement: TextImportPlacement::Unsorted,
         frontmatter: None,
         origin: None,
+        keep_as_reference: false,
     }
 }
 

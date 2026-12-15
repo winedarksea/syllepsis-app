@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CoreResult;
 use crate::id::NoteId;
+use crate::markdown::{checklist_summary, ChecklistSummary};
 use crate::model::{
     AssetMetadata, CommentaryMetadata, EncryptionMeta, Metadata, Note, ObjectType, PriorEdge,
 };
@@ -76,6 +77,12 @@ pub struct NoteDto {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub body_is_preview: bool,
+    /// The whole body's checklist, sent only with a list preview ([`Self::into_body_preview`]),
+    /// whose cut `body` cannot establish progress. `None` without a checklist, and always for a
+    /// PIN-locked note, unlocked session or not: a list must not show what is inside one.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub checklist: Option<ChecklistSummary>,
     /// Internal-only channel between the tauri boundary and [`into_note`](Self::into_note):
     /// when re-encrypting a locked note's edit via `pinlock::encrypt_for_save`, the resulting
     /// [`EncryptionMeta`] is stashed here before calling this crate's `update_note`. Never
@@ -93,6 +100,11 @@ impl NoteDto {
     /// key is available.
     pub fn from_note(note: &Note) -> NoteDto {
         let pin_locked = note.is_pin_locked();
+        let mut metadata = metadata_without_unknown_keys(&note.metadata);
+        if pin_locked {
+            // Its counts describe the sealed checklist. A save keeps the stored record anyway.
+            metadata.handoff = Default::default();
+        }
         NoteDto {
             id: note.id.to_string(),
             object_type: note.object_type,
@@ -113,13 +125,14 @@ impl NoteDto {
             asset: note.asset.clone(),
             commentary: note.commentary.clone(),
             sorted: note.is_sorted(),
-            metadata: metadata_without_unknown_keys(&note.metadata),
+            metadata,
             baseline_body: None,
             pin_locked,
             unlocked: false,
             body_recovered_from_stale_copy: false,
             hidden_by_categories: Vec::new(),
             body_is_preview: false,
+            checklist: None,
             encryption: note.encryption.clone(),
         }
     }
@@ -128,6 +141,11 @@ impl NoteDto {
     /// views show only a short slice of each body, and sending every full body over IPC made the
     /// Notebox and category lists slow on a low-end phone with a big book.
     pub fn into_body_preview(mut self, max_chars: usize) -> NoteDto {
+        self.checklist = if self.pin_locked {
+            None
+        } else {
+            checklist_summary(&self.body)
+        };
         if let Some((cut_at, _)) = self.body.char_indices().nth(max_chars) {
             self.body.truncate(cut_at);
         }
@@ -152,6 +170,7 @@ impl NoteDto {
         let mut dto = NoteDto::from_note(note);
         dto.summary = summary;
         dto.body = body;
+        dto.metadata = metadata_without_unknown_keys(&note.metadata);
         dto.unlocked = true;
         dto
     }
@@ -212,5 +231,22 @@ mod tests {
         let back = dto.into_note("syllepsis_001").unwrap();
         assert_eq!(back.id, note.id);
         assert_eq!(back.body, note.body);
+    }
+
+    #[test]
+    fn list_preview_carries_progress_from_the_whole_body_but_not_for_a_locked_note() {
+        let mut note = Note::new(ObjectType::Note, "Trials", "syllepsis_001");
+        note.body = "- [x] one\n- [x] two\n- [ ] three\n- [ ] four\n".into();
+        assert_eq!(NoteDto::from_note(&note).checklist, None);
+
+        let preview = NoteDto::from_note(&note).into_body_preview(12);
+        assert_eq!(preview.body, "- [x] one\n- ");
+        let checklist = preview.checklist.unwrap();
+        assert_eq!((checklist.done, checklist.total), (2, 4));
+        assert_eq!(checklist.next_open_item.as_deref(), Some("three"));
+
+        let mut unlocked = NoteDto::from_decrypted(&note, String::new(), note.body.clone());
+        unlocked.pin_locked = true;
+        assert_eq!(unlocked.into_body_preview(12).checklist, None);
     }
 }

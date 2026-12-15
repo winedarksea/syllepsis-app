@@ -1,5 +1,6 @@
 // Assembles the command → handler table from the per-domain handler modules and dispatches
 // invokes against it. A handler is either a fixed value or a function of the invoke args.
+import { checklistHandlers } from './handlers/checklistHandlers.js';
 import { followUpHandlers } from './handlers/followUpHandlers.js';
 import { graphHandlers } from './handlers/graphHandlers.js';
 import { importHandlers } from './handlers/importHandlers.js';
@@ -8,6 +9,7 @@ import { libraryHandlers } from './handlers/libraryHandlers.js';
 import { linkAndJobHandlers } from './handlers/linkAndJobHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
+import { openQuestionHandlers } from './handlers/openQuestionHandlers.js';
 import { placementHandlers } from './handlers/placementHandlers.js';
 import { searchApiHandlers } from './handlers/searchApiHandlers.js';
 import { searchHandlers } from './handlers/searchHandlers.js';
@@ -17,7 +19,7 @@ import { worldHandlers } from './handlers/worldHandlers.js';
 
 const HANDLER_GROUPS = [
   libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers,
-  insightHandlers, taskHandlers, followUpHandlers, tableHandlers, linkAndJobHandlers, importHandlers,
+  insightHandlers, taskHandlers, checklistHandlers, followUpHandlers, openQuestionHandlers, tableHandlers, linkAndJobHandlers, importHandlers,
   worldHandlers,
 ];
 

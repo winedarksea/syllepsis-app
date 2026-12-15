@@ -3,7 +3,7 @@ import type { NoteDto } from "./NoteDto";
 
 export type FinishTaskWithFollowUpOutcome = { 
 /**
- * The original, now Done.
+ * The original, now Done, with the handoff last in its `metadata.handoff.handed_off_to`.
  */
 original: NoteDto, follow_up: NoteDto, 
 /**

@@ -46,6 +46,9 @@ export function createMockBackendState() {
       state.nextFullSearchScript = script;
     },
 
+    /** Stored open questions about two notes, hidden ones included (openQuestionHandlers.js). */
+    openQuestions: [],
+
     /** The Duplicate Review queue; empty unless a scenario scripts one. */
     duplicateReviewQueue: [],
 

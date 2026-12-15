@@ -100,6 +100,11 @@ fn open_book_now(app: &AppHandle, state: &AppState, path: String) -> Result<Book
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");
         }
+        if let Err(error) =
+            syllepsis_core::app::open_questions::delete_open_questions_about_pin_locked_notes(book)
+        {
+            tracing::warn!(error = %error, "open question clean-up on open failed");
+        }
         if let Err(error) = syllepsis_core::app::image_assets::cleanup_stale_imports(book) {
             tracing::warn!(error = %error, "stale image import cleanup on open failed");
         }

@@ -8,6 +8,7 @@ import type { Lifecycle } from "./Lifecycle";
 import type { NoteOrigin } from "./NoteOrigin";
 import type { NoteStatus } from "./NoteStatus";
 import type { PackMembership } from "./PackMembership";
+import type { TaskHandoff } from "./TaskHandoff";
 
 /**
  * The complete metadata bundle embedded in a [`super::Note`]. Default sections are skipped
@@ -18,6 +19,10 @@ export type Metadata = { status?: NoteStatus, classification: Classification, da
  * Import batch and external-source provenance; omitted for hand-written notes.
  */
 origin?: NoteOrigin, 
+/**
+ * The follow-up this task was finished into, or the task this follow-up continues.
+ */
+handoff?: TaskHandoff, 
 /**
  * Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
  * A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a

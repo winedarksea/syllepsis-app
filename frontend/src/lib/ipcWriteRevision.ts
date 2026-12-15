@@ -14,9 +14,9 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'get_book_config', 'get_book_cover', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
   'get_merge_unify_job', 'get_note', 'get_pin_lock_status', 'git_status', 'graph_analysis', 'import_batches',
   'list_all_llm_jobs', 'list_cloud_books', 'list_cloud_llm_provider_models', 'list_commentary',
-  'list_llm_jobs', 'list_note_titles', 'list_notes', 'list_plugins', 'list_style_cards',
+  'list_llm_jobs', 'list_note_titles', 'list_notes', 'list_open_questions', 'list_plugins', 'list_style_cards',
   'list_tracked_books', 'list_worlds', 'llm_default_prompts', 'llm_route_statuses', 'local_ai_status',
-  'local_model_availability', 'location_lookup',
+  'local_model_availability', 'location_lookup', 'note_checklist',
   // Expedites an embed and nudges a debounced sync; any change a sync pulls arrives as an
   // external-change event.
   'note_editing_finished',

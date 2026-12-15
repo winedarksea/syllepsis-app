@@ -124,6 +124,7 @@ fn classify_recognises_notes_sidecars_and_book_wide_files() {
         "chapter/_worlds/w.md",
         // Review-queue dismissals: synced bookkeeping, never notes; the queue rereads them.
         "_review/duplicate_dismissals/01KVR92EBCQZQZ4ENNG2HJQ5KB_01KVR92EBCQZQZ4ENNG2HJQ5KC.json",
+        "_review/open_questions/01KVR92EBCQZQZ4ENNG2HJQ5KB.json",
         "_review/notes-like-name.md",
     ] {
         assert_eq!(

@@ -1,7 +1,9 @@
 // Note reads and writes: lists, the editor's load/save cycle, rendering, trash. Workflow status
 // changes live with the task commands (taskHandlers.js).
 import { marked } from 'marked';
+import { checklistSummary } from '../checklist.js';
 import { buildBookView, sortedNotesInReadingOrder } from '../bookOrder.js';
+import { recordReopeningOfFinishedTask } from './taskHandlers.js';
 
 // Matches core's list-view preview cut (NoteDto::into_body_preview) closely enough for cards.
 const LIST_BODY_PREVIEW_CHARS = 280;
@@ -29,7 +31,10 @@ function noteSummary(note) {
 
 function bodyPreview(note) {
   const isPreview = note.body.length > LIST_BODY_PREVIEW_CHARS;
-  return { ...note, body: isPreview ? note.body.slice(0, LIST_BODY_PREVIEW_CHARS) : note.body, body_is_preview: isPreview };
+  return {
+    ...note, body: isPreview ? note.body.slice(0, LIST_BODY_PREVIEW_CHARS) : note.body, body_is_preview: isPreview,
+    checklist: note.pin_locked ? null : checklistSummary(note.body),
+  };
 }
 
 /** Notes tagged with a category or any of its descendants, per category name. */
@@ -101,18 +106,28 @@ export function noteHandlers(state) {
     list_commentary: [],
     note_sync_activity: null,
 
-    create_note: ({ objectType, title, options }) => {
+    // Like core, every refusal comes before anything is created.
+    create_note: ({ objectType, title, inheritFrom, options }) => {
+      const requestedCategories = options?.categories ?? [];
+      const unknownCategory = requestedCategories.find((name) => !state.book().categories.some((category) => category.name === name));
+      if (unknownCategory) throw new Error(`there is no category #${unknownCategory} in this book, so the note was not created`);
+      const inheritedCategories = inheritFrom ? state.noteById(inheritFrom).categories : [];
       const note = newBlankNote(state.nextCreatedNoteId(), objectType, title, options?.classification);
+      note.body = options?.body ?? '';
+      note.baseline_body = note.body;
+      note.categories = [...new Set([...inheritedCategories, ...requestedCategories])];
       return state.storeNote(note);
     },
-    // Core keeps the stored prior on a plain save (the editor never moves a note) and the stored
-    // "Keep as reference" flag (the editor has no control for it).
+    // Core keeps the stored prior on a plain save (the editor never moves a note), and what the
+    // backend owns: the "Keep as reference" flag and the handoff record.
     update_note: ({ note }) => {
       const stored = state.noteById(note.id);
       const lifecycle = { ...(note.metadata.lifecycle || {}), reference_only: stored.metadata.lifecycle?.reference_only || undefined };
       const saved = {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
-        metadata: { ...note.metadata, lifecycle, dates: { ...note.metadata.dates, updated: nowIso() } },
+        metadata: recordReopeningOfFinishedTask(stored.metadata.status, {
+          ...note.metadata, lifecycle, handoff: stored.metadata.handoff, dates: { ...note.metadata.dates, updated: nowIso() },
+        }),
       };
       // storeNote refuses a trashed note; only a save that landed is counted.
       const persisted = state.storeNote(saved);

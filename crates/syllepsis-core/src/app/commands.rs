@@ -40,6 +40,7 @@ mod extract;
 mod merge_commit;
 mod merge_draft;
 mod merge_privacy;
+mod note_creation;
 mod note_listings;
 mod note_save;
 mod pin_locked_save;
@@ -77,6 +78,9 @@ pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,
     MergedPrivacyFlags,
 };
+#[cfg(test)]
+use note_creation::create_note_saving_with;
+pub use note_creation::{create_note, create_note_with_options, CreateNoteOptions};
 pub use note_listings::{
     book_order, list_note_titles, NoteTitleEntry, LIST_BODY_PREVIEW_MAX_CHARS,
     NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS,
@@ -109,18 +113,6 @@ pub use table_csv::{
     read_table_data, save_table_data, table_csv_revision_for_bytes, TableData,
     TableDataSaveOutcome, ABSENT_TABLE_CSV_REVISION,
 };
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct CreateNoteOptions {
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub vanishing: bool,
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub vanish_days: Option<u32>,
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub classification: Option<ClassificationKind>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -302,70 +294,6 @@ pub fn get_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
     ))
 }
 
-/// Create a new unsorted note. If `inherit_from` is given, the new note copies that note's
-/// categories (the "New Note inherits the selected note's categories" behavior, ui-views.md).
-pub fn create_note(
-    book: &Book,
-    object_type: ObjectType,
-    title: &str,
-    inherit_from: Option<&str>,
-) -> CoreResult<NoteDto> {
-    create_note_with_options(
-        book,
-        object_type,
-        title,
-        inherit_from,
-        CreateNoteOptions::default(),
-    )
-}
-
-pub fn create_note_with_options(
-    book: &Book,
-    object_type: ObjectType,
-    title: &str,
-    inherit_from: Option<&str>,
-    options: CreateNoteOptions,
-) -> CoreResult<NoteDto> {
-    let mut note = book.new_note(object_type, title)?;
-    if object_type == ObjectType::Note {
-        if let Some(classification) = options.classification {
-            note.metadata.classification.kind = classification;
-            note.body = starter_template_for_classification(classification).to_string();
-            book.save_note(&note)?;
-        }
-    }
-    if options.vanishing {
-        let days = options
-            .vanish_days
-            .unwrap_or(book.config.cleanup.default_vanish_days);
-        note.metadata.lifecycle.vanish_at = Some(Utc::now() + Duration::days(days as i64));
-        book.save_note(&note)?;
-    }
-    if let Some(source_id) = inherit_from {
-        let source = book.store.read_note(&NoteId::parse(source_id)?)?;
-        if !source.categories.is_empty() {
-            note.categories = source.categories.clone();
-            book.save_note(&note)?;
-        }
-    }
-    if object_type == ObjectType::Table {
-        let csv_path = layout::table_companion_csv_path(&book.root, &note.id);
-        write_atomic(&csv_path, encode_csv(&empty_table_grid()).as_bytes())?;
-    }
-    Ok(NoteDto::from_note(&note))
-}
-
-fn starter_template_for_classification(classification: ClassificationKind) -> &'static str {
-    match classification {
-        ClassificationKind::Todo => "- [ ] ",
-        ClassificationKind::Qa => "question: \nanswer: \n",
-        ClassificationKind::Quote => "> Quote text\n\nSource: \n",
-        ClassificationKind::Reference => "Author. (Year). Title. Source. URL.\n",
-        ClassificationKind::Code => "```text\n\n```\n",
-        _ => "",
-    }
-}
-
 /// Metadata-only workflow status update for the task board and list. This avoids sending a stale
 /// body copy back through `update_note` when only status/date metadata changes. Date rules live
 /// in [`crate::app::tasks::status_dates`].
@@ -423,9 +351,10 @@ pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
     // refuses too, but by then the note's commentary would already be gone.
     book.store.refresh()?;
     book.store.indexed_note_file_path(&note_id)?;
-    // Dismissals go first: a failure then leaves the note intact (only its dismissals touched),
+    // Review records go first: a failure then leaves the note intact (only those records touched),
     // never a deleted note reported as an error.
     crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &note_id)?;
+    crate::app::open_questions::delete_open_questions_about(book, &note_id)?;
     crate::app::commentary::delete_parent_commentary_now(book, id)?;
     book.delete_note(&note_id)
 }

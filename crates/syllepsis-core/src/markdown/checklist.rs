@@ -5,6 +5,7 @@
 //! outstanding work, so they count toward neither side: a list whose only open item was cancelled
 //! reads as finished. Items inside fenced code or inline code are examples, not tasks.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -36,6 +37,31 @@ impl ChecklistProgress {
     }
 }
 
+/// Longest `next_open_item` sent to a list row, which shows one line of it.
+pub const NEXT_OPEN_ITEM_MAX_CHARS: usize = 120;
+
+/// What a list row says about a note's checklist, from its whole body (a row's own body is a cut
+/// preview, which cannot establish progress).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct ChecklistSummary {
+    pub done: u32,
+    /// Counted items; cancelled ones are left out (see [`ChecklistProgress`]).
+    pub total: u32,
+    /// Text of the first open item that has any, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub next_open_item: Option<String>,
+}
+
+impl ChecklistSummary {
+    pub fn progress(&self) -> ChecklistProgress {
+        ChecklistProgress {
+            done: self.done,
+            total: self.total,
+        }
+    }
+}
+
 /// One checklist item outside code: its status and its text after the checkbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChecklistItem {
@@ -43,34 +69,91 @@ pub struct ChecklistItem {
     pub text: String,
 }
 
+impl ChecklistItem {
+    /// Still to do: neither finished nor dropped.
+    pub fn is_open(&self) -> bool {
+        !matches!(self.status, NoteStatus::Done | NoteStatus::Cancelled)
+    }
+}
+
+/// A checklist item and where its one-character checkbox marker sits in the body, so one item can
+/// be ticked without re-rendering the text around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocatedChecklistItem {
+    pub item: ChecklistItem,
+    pub marker_range: Range<usize>,
+}
+
 /// Every checklist item in `body` outside fenced code and inline code, in document order.
 pub fn checklist_items(body: &str) -> Vec<ChecklistItem> {
+    located_checklist_items(body)
+        .into_iter()
+        .map(|located| located.item)
+        .collect()
+}
+
+/// [`checklist_items`] with each item's marker position.
+pub fn located_checklist_items(body: &str) -> Vec<LocatedChecklistItem> {
+    // Masking parses the whole body as markdown, and list scans ask this of every note while few
+    // have a checklist. It only ever hides items, so a body with no item line has none masked.
+    if !body.lines().any(|line| CHECKLIST_ITEM_RE.is_match(line)) {
+        return Vec::new();
+    }
     let masked_body = mask_code_regions(body);
+    let mut items = Vec::new();
+    let mut line_start = 0;
     // Masking keeps newlines, so masked and original lines pair up. A matched item prefix holds
     // no masked character (the mask is not whitespace), so its length is the same in both.
-    masked_body
-        .lines()
-        .zip(body.lines())
-        .filter_map(|(masked_line, original_line)| {
-            let captures = CHECKLIST_ITEM_RE.captures(masked_line)?;
-            let status = status_from_checkbox_marker(captures.get(1)?.as_str())?;
-            let item_prefix_len = captures.get(0)?.end();
-            Some(ChecklistItem {
-                status,
-                text: original_line
-                    .get(item_prefix_len..)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-            })
-        })
-        .collect()
+    for (masked_line, original_line) in masked_body.lines().zip(body.split_inclusive('\n')) {
+        if let Some(located) = located_item_in_line(masked_line, original_line, line_start) {
+            items.push(located);
+        }
+        line_start += original_line.len();
+    }
+    items
+}
+
+fn located_item_in_line(
+    masked_line: &str,
+    original_line: &str,
+    line_start: usize,
+) -> Option<LocatedChecklistItem> {
+    let captures = CHECKLIST_ITEM_RE.captures(masked_line)?;
+    let marker = captures.get(1)?;
+    let status = status_from_checkbox_marker(marker.as_str())?;
+    let text = original_line
+        .get(captures.get(0)?.end()..)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    Some(LocatedChecklistItem {
+        item: ChecklistItem { status, text },
+        marker_range: line_start + marker.start()..line_start + marker.end(),
+    })
+}
+
+/// `body`'s checklist for a list row, or `None` when it has no counted item.
+pub fn checklist_summary(body: &str) -> Option<ChecklistSummary> {
+    let items = checklist_items(body);
+    let progress = progress_of(&items);
+    progress.has_items().then(|| ChecklistSummary {
+        done: progress.done,
+        total: progress.total,
+        next_open_item: items
+            .iter()
+            .find(|item| item.is_open() && !item.text.is_empty())
+            .map(|item| item.text.chars().take(NEXT_OPEN_ITEM_MAX_CHARS).collect()),
+    })
 }
 
 /// Done / counted checklist items in `body`. See the module docs for what counts.
 pub fn checklist_progress(body: &str) -> ChecklistProgress {
+    progress_of(&checklist_items(body))
+}
+
+fn progress_of(items: &[ChecklistItem]) -> ChecklistProgress {
     let mut progress = ChecklistProgress::default();
-    for item in checklist_items(body) {
+    for item in items {
         match item.status {
             NoteStatus::Cancelled => {}
             NoteStatus::Done => {
@@ -134,6 +217,48 @@ mod tests {
                     text: String::new()
                 },
             ]
+        );
+    }
+    #[test]
+    fn located_items_point_at_their_own_marker_past_crlf_wide_text_and_code() {
+        let body = "Préambule `é`\r\n- [ ] call\r\n```\r\n- [ ] sample\r\n```\r\n> 1. [x] call";
+        let markers: Vec<&str> = located_checklist_items(body)
+            .into_iter()
+            .map(|located| &body[located.marker_range])
+            .collect();
+        assert_eq!(markers, vec![" ", "x"]);
+        assert_eq!(located_checklist_items(body)[0].item.text, "call");
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("next open item").
+    #[test]
+    fn checklist_summary_names_the_first_open_item_that_has_text() {
+        let body = "Plan\n- [x] measure\n- [-] dropped\n- [ ] \n- [/] run `sweep`\n- [ ] report\n";
+        assert_eq!(
+            checklist_summary(body),
+            Some(ChecklistSummary {
+                done: 1,
+                total: 4,
+                next_open_item: Some("run `sweep`".to_string()),
+            })
+        );
+        assert_eq!(
+            checklist_summary("- [x] all done\n")
+                .unwrap()
+                .next_open_item,
+            None
+        );
+        assert_eq!(checklist_summary("- [-] only dropped work\n"), None);
+        assert_eq!(checklist_summary("```\n- [ ] in code\n```\n"), None);
+        assert_eq!(checklist_summary("No list, [x] only brackets.\n"), None);
+    }
+
+    #[test]
+    fn checklist_summary_cuts_a_long_next_item_on_a_character() {
+        let summary = checklist_summary(&format!("- [ ] {}\n", "é".repeat(500))).unwrap();
+        assert_eq!(
+            summary.next_open_item.unwrap().chars().count(),
+            NEXT_OPEN_ITEM_MAX_CHARS
         );
     }
 }

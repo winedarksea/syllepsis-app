@@ -33,6 +33,7 @@ pub fn delete_image_object_now(book: &Book, id: &str) -> CoreResult<()> {
     };
     // Before the delete, so a failure leaves the object intact rather than half-deleted.
     crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &id)?;
+    crate::app::open_questions::delete_open_questions_about(book, &id)?;
     crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
     book.delete_note(&id)?;
     if let Some(relative_path) = unshared_asset_path {

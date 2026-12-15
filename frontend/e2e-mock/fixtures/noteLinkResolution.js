@@ -27,6 +27,8 @@ export function installNoteLinkResolution(state) {
     return null;
   };
 
+  state.isMergedAway = (noteId) => mergedIntoByUlidTail.has(lowercaseTail(noteId));
+
   /** Core's rename: a new title re-slugs the id; the ulid tail, which links key on, stays. */
   state.renameNoteKeepingUlid = (noteId, newTitle) => {
     const note = state.noteById(noteId);

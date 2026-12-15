@@ -25,6 +25,7 @@ impl Metadata {
         stripped.packs.extra.clear();
         stripped.kanban.extra.clear();
         stripped.origin.clear_unknown_keys();
+        stripped.handoff.clear_unknown_keys();
         stripped
     }
 

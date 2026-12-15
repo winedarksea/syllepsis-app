@@ -129,6 +129,7 @@ fn text_import_into_an_existing_category_keeps_its_body() {
             },
             frontmatter: None,
             origin: None,
+            keep_as_reference: false,
         },
     )
     .unwrap();

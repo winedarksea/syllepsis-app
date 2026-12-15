@@ -16,7 +16,7 @@
 //!   _sync/            device-local sync bookkeeping (state, actor id) — never synced
 //!   _derived/         ephemeral caches (vectors, search index) — gitignored, not synced
 //!   _redirects/       {ulid}.json pointers from purged merged notes to their merge target
-//!   _review/          review-queue decisions (duplicate_dismissals/{ulidA}_{ulidB}.json) — synced
+//!   _review/          duplicate_dismissals/{ulidA}_{ulidB}.json and open_questions/{ulid}.json — synced
 //!   _packs/           per-pack import manifests (baselines) — synced, scrubbed on PIN lock
 //!   note-*.md         notes (and other object types)
 //! ```
@@ -46,11 +46,14 @@ pub const UNREADABLE_BACKUP_SUBDIR: &str = "unreadable";
 /// `{ulid}.json` redirects for merged notes that were purged from the trash, so links to them
 /// still reach the note they were merged into. Synced with the book; holds ids only, no text.
 pub const REDIRECTS_DIR: &str = "_redirects";
-/// Review-queue decisions, e.g. `duplicate_dismissals/{ulidA}_{ulidB}.json`. Synced with the book
-/// so a pair dismissed on one device stays dismissed on the others; holds ids and hashes, no text.
+/// What the user decided, or left to decide, while reviewing: dismissed duplicate pairs and open
+/// questions about two notes. Synced with the book, so it holds on every device, and withheld
+/// from a git publish as a whole. Dismissals hold ids and hashes only; questions hold text.
 pub const REVIEW_DIR: &str = "_review";
 /// Subfolder of [`REVIEW_DIR`] holding one file per dismissed duplicate pair.
 pub const DUPLICATE_DISMISSALS_SUBDIR: &str = "duplicate_dismissals";
+/// Subfolder of [`REVIEW_DIR`] holding one file per open question about two notes.
+pub const OPEN_QUESTIONS_SUBDIR: &str = "open_questions";
 pub const BOOK_META_FILE: &str = "_book.md";
 pub const CONFIG_FILE: &str = "_config.yaml";
 /// The book's PIN-lock keycheck payload (salt, Argon2id params, AEAD key-check, hint). Lives at
@@ -99,6 +102,11 @@ pub fn merge_redirect_path(root: &Path, id: &NoteId) -> PathBuf {
 /// `_review/duplicate_dismissals/` for the given book root.
 pub fn duplicate_dismissals_dir(root: &Path) -> PathBuf {
     root.join(REVIEW_DIR).join(DUPLICATE_DISMISSALS_SUBDIR)
+}
+
+/// `_review/open_questions/` for the given book root.
+pub fn open_questions_dir(root: &Path) -> PathBuf {
+    root.join(REVIEW_DIR).join(OPEN_QUESTIONS_SUBDIR)
 }
 
 /// `_review/duplicate_dismissals/{lower ulid}_{higher ulid}.json`: keyed on the two ulids sorted,
