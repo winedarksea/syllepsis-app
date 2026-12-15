@@ -58,9 +58,11 @@ export function buildBookView(book) {
       text: category.long_name, category: category.name,
     });
     for (const note of notes) {
+      // Core blanks a PIN-locked note's text here even in an unlocked session; only the title stays.
       items.push({
-        kind: 'note', id: note.id, title: note.title, summary: note.summary, body: note.body,
-        join: note.prior.kind, list_depth: 0, indented: false, numbered: false, pin_locked: false,
+        kind: 'note', id: note.id, title: note.title,
+        summary: note.pin_locked ? '' : note.summary, body: note.pin_locked ? '' : note.body,
+        join: note.prior.kind, list_depth: 0, indented: false, numbered: false, pin_locked: note.pin_locked,
       });
     }
   }

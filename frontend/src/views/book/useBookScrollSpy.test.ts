@@ -10,9 +10,9 @@ const BLOCK_HEIGHT_PX = 100;
 
 // Headings at blocks 0, 5 and 9; notes in between.
 const tocEntries: BookTocEntry[] = [
-  { headingId: 'one', level: 2, depth: 0, text: 'One', blockIndex: 0 },
-  { headingId: 'two', level: 3, depth: 1, text: 'Two', blockIndex: 5 },
-  { headingId: 'three', level: 2, depth: 0, text: 'Three', blockIndex: 9 },
+  { headingId: 'one', level: 2, depth: 0, text: 'One', blockIndex: 0, notes: [] },
+  { headingId: 'two', level: 3, depth: 1, text: 'Two', blockIndex: 5, notes: [] },
+  { headingId: 'three', level: 2, depth: 0, text: 'Three', blockIndex: 9, notes: [] },
 ];
 
 function fakeVirtualizer(): BookVirtualizer {

@@ -53,7 +53,7 @@ export function useBookWindowing(
   scrollerRef: RefObject<HTMLElement | null>,
   documentRef: RefObject<HTMLElement | null>,
   layoutAboveDocumentKey: string,
-): { virtualizer: BookVirtualizer; scrollToBlock: (blockIndex: number) => void } {
+): BookVirtualizer {
   const scrollMargin = useDocumentOffsetWithinScroller(scrollerRef, documentRef, layoutAboveDocumentKey);
   // Stable per `blocks`: the virtualizer rebuilds its offset table whenever these identities change.
   const estimateSize = useCallback(
@@ -68,7 +68,7 @@ export function useBookWindowing(
   // The compiler warns because the instance's getters can't be memoised. The instance is stable
   // and re-renders BookView on change, and nothing here memoises its getters.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
+  return useVirtualizer<HTMLElement, HTMLDivElement>({
     count: blocks.length,
     getScrollElement,
     estimateSize,
@@ -76,10 +76,4 @@ export function useBookWindowing(
     overscan: BOOK_WINDOWING_CONFIG.overscanBlockCount,
     scrollMargin,
   });
-
-  const scrollToBlock = useCallback(
-    (blockIndex: number) => virtualizer.scrollToIndex(blockIndex, { align: 'start' }),
-    [virtualizer],
-  );
-  return { virtualizer, scrollToBlock };
 }

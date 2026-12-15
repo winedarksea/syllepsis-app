@@ -34,6 +34,25 @@ describe('displayTitle', () => {
   });
 });
 
+describe('text the rendered note hides', () => {
+  it('never reaches a borrowed title or preview', () => {
+    const body = '%%ask Ana\nabout this%%\nThe key is ||15 kWh|energy||\nThen ||c1::more|| text';
+    expect(displayTitle('', '', body)).toBe('The key is …');
+    expect(derivePreviewText('', '', body)).toBe('Then … text');
+    expect(displayTitle('', 'Summary ||secret|| line')).toBe('Summary … line');
+  });
+
+  it('is dropped when a list preview cuts the body inside a comment', () => {
+    expect(displayTitle('', '', 'Visible line\n%%private thoughts that go on')).toBe('Visible line');
+    expect(derivePreviewText('Title', '', 'Visible line\n%%private thoughts that go on')).toBe('Visible line');
+  });
+
+  it('leaves stored titles and ordinary text alone', () => {
+    expect(displayTitle('a ||b|| %%c%%', '', 'Body')).toBe('a ||b|| %%c%%');
+    expect(displayTitle('', '', 'Take 50%% off, A | B | C')).toBe('Take 50%% off, A | B | C');
+  });
+});
+
 describe('derivePreviewText', () => {
   it('stops reading a long body once the preview is full', () => {
     const longBody = Array.from({ length: 5000 }, (_, index) => `line ${index}`).join('\n');

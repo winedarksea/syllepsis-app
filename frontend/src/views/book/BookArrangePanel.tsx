@@ -6,6 +6,7 @@
 import type { CSSProperties } from 'react';
 import { Icon } from '../../components/Icon';
 import { PlacementPreviewStrip } from '../../placement/PlacementPreviewStrip';
+import type { NeighbourProseLookup } from '../../placement/neighbourProse';
 import type { RenderItem } from '../../types';
 import { unplacedNotesLinkLabel, type ArrangeDirection, type ArrangeNote, type ArrangeSection } from './bookArrangeModel';
 import { openNoteboxToPlaceForCategory } from '../notebox/noteboxCategoryFocus';
@@ -39,6 +40,7 @@ export function BookArrangePanel({ items, reloadBookView }: BookArrangePanelProp
           section={section}
           unplacedCount={section.category ? unplacedCounts.get(section.category) ?? 0 : 0}
           pendingMove={moves.pendingMove}
+          neighbourProse={moves.neighbourProse}
           committing={moves.committing}
           onRequestMove={(noteId, direction) => { void moves.requestMove(noteId, direction); }}
           onConfirmMove={() => { void moves.confirmMove(); }}
@@ -54,6 +56,7 @@ interface ArrangeSectionBlockProps {
   section: ArrangeSection;
   unplacedCount: number;
   pendingMove: PendingArrangeMove | null;
+  neighbourProse: NeighbourProseLookup;
   committing: boolean;
   onRequestMove: (noteId: string, direction: ArrangeDirection) => void;
   onConfirmMove: () => void;
@@ -109,7 +112,7 @@ interface ArrangeNoteRowProps extends Omit<ArrangeSectionBlockProps, 'section' |
 }
 
 function ArrangeNoteRow({
-  note, isFirst, isLast, pendingMove, committing, onRequestMove, onConfirmMove, onCancelMove, onMoveWithDialog,
+  note, isFirst, isLast, pendingMove, neighbourProse, committing, onRequestMove, onConfirmMove, onCancelMove, onMoveWithDialog,
 }: ArrangeNoteRowProps) {
   return (
     <li className="list-row bv-arrange-row" data-note-id={note.id}>
@@ -151,6 +154,7 @@ function ArrangeNoteRow({
         <ArrangeMovePreview
           pendingMove={pendingMove}
           noteTitle={note.title}
+          neighbourProse={neighbourProse}
           committing={committing}
           onConfirm={onConfirmMove}
           onCancel={onCancelMove}
@@ -160,9 +164,10 @@ function ArrangeNoteRow({
   );
 }
 
-function ArrangeMovePreview({ pendingMove, noteTitle, committing, onConfirm, onCancel }: {
+function ArrangeMovePreview({ pendingMove, noteTitle, neighbourProse, committing, onConfirm, onCancel }: {
   pendingMove: PendingArrangeMove;
   noteTitle: string;
+  neighbourProse: NeighbourProseLookup;
   committing: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -174,7 +179,12 @@ function ArrangeMovePreview({ pendingMove, noteTitle, committing, onConfirm, onC
       : { status: 'ready' as const, preview: pendingMove.preview };
   return (
     <div className="bv-arrange-preview">
-      <PlacementPreviewStrip previewState={previewState} noteTitle={noteTitle} />
+      <PlacementPreviewStrip
+        previewState={previewState}
+        noteTitle={noteTitle}
+        neighbourProse={neighbourProse}
+        noteProse={neighbourProse(pendingMove.noteId, 'first-sentence')}
+      />
       <div className="bv-arrange-preview__actions">
         <button type="button" className="btn btn--sm" onClick={onCancel} disabled={committing}>Cancel</button>
         {pendingMove.status === 'ready' && (
