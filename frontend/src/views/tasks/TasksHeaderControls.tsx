@@ -1,4 +1,5 @@
-// Header pieces of the Tasks view: the view menu beside the title ("Board ▾" switches to List) and
+// Header pieces of the Tasks view: the view menu beside the title ("Board ▾" switches to List or
+// the Completion log) and
 // the board's column tabs on the action row of the single-column (phone) layout. The tabs show
 // each column's total; narrow screens drop the totals visually, never from the accessible names.
 
@@ -10,14 +11,18 @@ import type { TasksLayout } from './taskPreferences';
 const VIEW_MENU_ICON_SIZE = 20;
 const VIEW_MENU_CARET_SIZE = 18;
 
-const LAYOUT_CHOICES: { layout: TasksLayout; label: string; icon: string }[] = [
+/** What the view menu offers: the two layouts of open work, and the log of finished work. */
+export type TasksViewChoice = TasksLayout | 'completion_log';
+
+const LAYOUT_CHOICES: { layout: TasksViewChoice; label: string; icon: string }[] = [
   { layout: 'board', label: 'Board', icon: 'view_kanban' },
   { layout: 'list', label: 'List', icon: 'view_list' },
+  { layout: 'completion_log', label: 'Completion log', icon: 'task_alt' },
 ];
 
 export function TasksLayoutMenu({ layout, onLayoutChange }: {
-  layout: TasksLayout;
-  onLayoutChange: (layout: TasksLayout) => void;
+  layout: TasksViewChoice;
+  onLayoutChange: (layout: TasksViewChoice) => void;
 }) {
   const current = LAYOUT_CHOICES.find((choice) => choice.layout === layout) ?? LAYOUT_CHOICES[0];
   const items: OverflowMenuRadioItem[] = LAYOUT_CHOICES.map((choice) => ({

@@ -125,6 +125,7 @@ describe('parseSingleNoteLinkMarkdown', () => {
     expect(parseSingleNoteLinkMarkdown('[Journal › Trial \\[17\\]](syllepsis://note/journal-01ab#trial-17)\n')).toEqual({
       linkText: 'Journal › Trial [17]', noteId: 'journal-01ab', headingSlug: 'trial-17',
     });
+    expect(parseSingleNoteLinkMarkdown('[The \\` mark](syllepsis://note/n)')).toMatchObject({ linkText: 'The ` mark' });
     expect(parseSingleNoteLinkMarkdown('[Odd](<syllepsis://note/my note (1)>)')).toEqual({
       linkText: 'Odd', noteId: 'my note (1)', headingSlug: null,
     });

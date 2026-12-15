@@ -24,6 +24,8 @@ export interface ImportDraft {
   placementMode: PlacementMode;
   placementCategory: string;
   placementNoteId: string;
+  /** "Keep all as reference" (see importKeepAsReference); it counts only without a placement. */
+  keepAsReference: boolean;
   preview: TextImportPreview | null;
   items: EditableImportItem[];
   /** Bumped per applied preview; keys items and remounts per-preview panels. */
@@ -45,6 +47,8 @@ export interface ImportDraft {
   /** The import batch an earlier attempt of this preview saved notes under: a retry files the
    * remainder under it too, so the whole import is reviewed as one. Null until a note is saved. */
   importBatchId: string | null;
+  /** The label the latest attempt sent, recorded as it starts; it counts only with `importBatchId`. */
+  importBatchLabel: string | null;
   /** Notes this preview's attempts saved, so a duplicate hint can say "In this import". */
   savedNoteIds: string[];
   /** "Import as source", the source's title and kind, and the source id a retry reuses. */
@@ -59,6 +63,7 @@ export function emptyImportDraft(): ImportDraft {
     placementMode: 'unsorted',
     placementCategory: '',
     placementNoteId: '',
+    keepAsReference: false,
     preview: null,
     items: [],
     previewGeneration: 0,
@@ -69,6 +74,7 @@ export function emptyImportDraft(): ImportDraft {
     fileLevelFrontmatterAlreadySaved: false,
     sourceFileName: null,
     importBatchId: null,
+    importBatchLabel: null,
     savedNoteIds: [],
     sourceChoice: EMPTY_IMPORT_SOURCE_CHOICE,
   };
@@ -78,8 +84,11 @@ export function emptyImportDraft(): ImportDraft {
  * a new import, with a new batch and (when imported as a source) a new source. */
 export function draftFieldsForNewImport(
   draft: ImportDraft,
-): Pick<ImportDraft, 'importBatchId' | 'savedNoteIds' | 'sourceChoice'> {
-  return { importBatchId: null, savedNoteIds: [], sourceChoice: sourceChoiceForNewPreview(draft.sourceChoice) };
+): Pick<ImportDraft, 'importBatchId' | 'importBatchLabel' | 'savedNoteIds' | 'sourceChoice'> {
+  return {
+    importBatchId: null, importBatchLabel: null, savedNoteIds: [],
+    sourceChoice: sourceChoiceForNewPreview(draft.sourceChoice),
+  };
 }
 
 export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommitOutcome): ImportDraft {
@@ -119,6 +128,7 @@ function draftDiffersFromEmpty(draft: ImportDraft): boolean {
     || draft.placementCategory !== empty.placementCategory
     || draft.placementNoteId !== empty.placementNoteId
     || draft.sourceChoice.importAsSource
+    || draft.keepAsReference
     || JSON.stringify(draft.options) !== JSON.stringify(empty.options);
 }
 

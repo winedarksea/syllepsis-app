@@ -4,6 +4,7 @@ import androidBack from './androidBack.mjs';
 import bookArrange from './bookArrange.mjs';
 import bookReading from './bookReading.mjs';
 import bookShell from './bookShell.mjs';
+import categoryCapture from './categoryCapture.mjs';
 import compactEditorTyping from './compactEditorTyping.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
@@ -24,6 +25,7 @@ import splitExtract from './splitExtract.mjs';
 import statsAndFilters from './statsAndFilters.mjs';
 import tableKeyboard from './tableKeyboard.mjs';
 import taskBoardPhone from './taskBoardPhone.mjs';
+import taskHandoff from './taskHandoff.mjs';
 import viewTour from './viewTour.mjs';
 import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 import worldsMap from './worldsMap.mjs';
@@ -34,10 +36,12 @@ export const SCENARIOS = [
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
   placementDecisionFirst,
   taskBoardPhone,
+  taskHandoff,
   duplicateReviewPairFirst,
   compactEditorTyping,
   worldsMap,
   graphPhoneLayout,
   passageLinks,
   bookReading,
+  categoryCapture,
 ];

@@ -3,15 +3,17 @@
 // as "Plan]" saved as `[Plan]](…)`, which neither Lexical nor CommonMark (Read mode, core, the
 // publisher) reads back as a link. Titles land in link text routinely now (`@note`, ⌘K, Copy
 // link), so here every bracket in link text is backslash-escaped on export
-// (noteMarkdownEscaping), and import accepts escaped brackets, plus one level of balanced bare
-// brackets as older exports wrote them. Import's unescaping then drops the backslashes.
+// (noteMarkdownEscaping). So is every backtick: Lexical reads links before code spans, CommonMark
+// the other way round, so one in a title could pair with a later one and swallow the link. Import
+// accepts those escapes, plus one level of balanced bare brackets as older exports wrote them, and
+// its unescaping then drops the backslashes.
 
 import { LINK, type TextMatchTransformer } from '@lexical/markdown';
 import { $createLinkNode, $isLinkNode } from '@lexical/link';
 import { $createTextNode, $findMatchingParent } from 'lexical';
 
-/** Characters escaped in link text on export, so the text cannot close or open a link early. */
-export const LINK_TEXT_ESCAPED_CHARACTERS: ReadonlySet<string> = new Set(['[', ']']);
+/** Characters escaped in link text on export, so the text cannot close, open or swallow a link. */
+export const LINK_TEXT_ESCAPED_CHARACTERS: ReadonlySet<string> = new Set(['[', ']', '`']);
 
 /** One unit of link text: an escaped character, a non-bracket, or a balanced `[…]` pair. */
 const LINK_TEXT_UNIT = String.raw`(?:\\.|[^\\\[\]]|\[(?:\\.|[^\\\[\]])*\])`;

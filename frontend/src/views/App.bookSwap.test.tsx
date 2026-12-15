@@ -13,6 +13,8 @@ import { answerTextInputDialog } from '../components/confirmDialogTestHelpers';
 import { deferred } from '../editor/editorTestFixtures';
 import type { Editor } from '../editor/Editor';
 import type { Sidebar } from '../components/Sidebar';
+import { openNoteInOtherBook } from '../lib/openNoteInOtherBook';
+import { createChecklistTickQueue } from './tasks/checklistTickQueue';
 
 const dialogMocks = vi.hoisted(() => ({ openDialog: vi.fn(), saveDialog: vi.fn(), ask: vi.fn() }));
 const mountCounts = vi.hoisted(() => ({ sidebar: 0, llmJobTray: 0 }));
@@ -35,6 +37,8 @@ const apiMocks = vi.hoisted(() => ({
   previewPack: vi.fn(),
   importPackAsBook: vi.fn(),
   pendingMassDeletionRefusals: vi.fn(),
+  noteChecklist: vi.fn(),
+  setChecklistItemChecked: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({
@@ -85,6 +89,7 @@ vi.mock('./PrivacyView', () => ({ PrivacyView: () => null }));
 vi.mock('./TrashView', () => ({ TrashView: () => null }));
 vi.mock('./text-import/TextImportView', () => ({ TextImportView: () => null }));
 vi.mock('./Diagnostics', () => ({ Diagnostics: () => null }));
+vi.mock('./tasks/TasksView', () => ({ TasksView: () => null }));
 vi.mock('./StatsView', () => ({ StatsView: () => null }));
 vi.mock('./StyleCardsView', () => ({ StyleCardsView: () => null }));
 vi.mock('./SettingsView', () => ({ SettingsView: () => null }));
@@ -289,6 +294,55 @@ describe('swapping the open book', () => {
     fireEvent.click(button);
     expect(await screen.findByText('No books are tracked on this device yet.')).toBeTruthy();
     expect(useStore.getState().book).toBeNull();
+  });
+
+  /** One tick sent and one queued behind it, as when a checklist sheet is closed right after. */
+  async function tickTwoItemsOfATaskInBookA() {
+    const checklist = {
+      note_id: 'note-a', revision: 'r', progress: { done: 0, total: 2 },
+      items: [0, 1].map((index) => ({ index, status: 'open', text: `item ${index}` })),
+    };
+    const firstTick = deferred<unknown>();
+    const answer = { note: {}, checklist };
+    apiMocks.noteChecklist.mockResolvedValue(checklist);
+    apiMocks.setChecklistItemChecked.mockReturnValueOnce(firstTick.promise).mockResolvedValueOnce(answer);
+    const queue = createChecklistTickQueue({ noteId: 'note-a', taskTitle: 'Task A', onStateChange: vi.fn(), onChecklistRead: vi.fn() });
+    await queue.load();
+    queue.tick(0, true);
+    queue.tick(1, true);
+    await waitFor(() => expect(apiMocks.setChecklistItemChecked).toHaveBeenCalledTimes(1));
+    return { finishFirstTick: () => firstTick.resolve(answer) };
+  }
+
+  it('switching books waits for checklist ticks that are still queued', async () => {
+    openBookAWithPerBookState();
+    useStore.setState({ view: 'tasks', editingNoteId: null });
+    render(<App />);
+    const { finishFirstTick } = await tickTwoItemsOfATaskInBookA();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Switch book' })); });
+    expect(useStore.getState().book).toEqual(bookA);
+
+    await act(async () => { finishFirstTick(); });
+    await waitFor(() => expect(useStore.getState().book).toBeNull());
+    expect(apiMocks.setChecklistItemChecked).toHaveBeenCalledTimes(2);
+  });
+
+  it('opening a note in another book waits for them too', async () => {
+    openBookAWithPerBookState();
+    const { finishFirstTick } = await tickTwoItemsOfATaskInBookA();
+    apiMocks.openBook.mockImplementation(() => {
+      expect(apiMocks.setChecklistItemChecked).toHaveBeenCalledTimes(2);
+      return Promise.resolve(bookB);
+    });
+
+    const opening = openNoteInOtherBook({ bookPath: bookB.path, bookName: bookB.name, noteId: 'note-b' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(apiMocks.openBook).not.toHaveBeenCalled();
+
+    finishFirstTick();
+    expect(await opening).toBe(true);
+    expect(useStore.getState().book?.path).toBe(bookB.path);
   });
 
   it('shows which book is opening and prevents a second open while it is pending', async () => {

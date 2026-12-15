@@ -91,6 +91,11 @@
   padding-inline: var(--list-gutter);
 }
 
+.bv-completion-log__rows .task-handoff-lines {
+  padding-inline: var(--list-gutter);
+  padding-block-end: var(--sp-2);
+}
+
 .bv-completion-log__empty {
   padding: var(--sp-6) var(--list-gutter);
   color: var(--color-text-secondary);

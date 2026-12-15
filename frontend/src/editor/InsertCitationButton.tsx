@@ -3,7 +3,7 @@
 // Absent for the writer's own notes, and for a PIN-locked note, whose link text must stay neutral
 // (see lib/noteLinkText.ts).
 
-import { noteSourceOf, sourceCitationText } from '../lib/noteSource';
+import { citableNoteSourceOf, sourceCitationText } from '../lib/noteSource';
 import type { NoteDto } from '../types';
 
 interface InsertCitationButtonProps {
@@ -13,8 +13,8 @@ interface InsertCitationButtonProps {
 }
 
 export function InsertCitationButton({ loadedNote, onInsertCitation }: InsertCitationButtonProps) {
-  const source = loadedNote ? noteSourceOf(loadedNote) : null;
-  if (!loadedNote || !source || loadedNote.pin_locked) return null;
+  const source = loadedNote ? citableNoteSourceOf(loadedNote) : null;
+  if (!source) return null;
   return (
     <button type="button" className="btn" onClick={() => onInsertCitation(sourceCitationText(source))}>
       Insert citation

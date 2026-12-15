@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
 import { $createLinkNode, $isLinkNode } from '@lexical/link';
+import { noteLinkMarkdown } from '../lib/noteLinks';
 import { $importNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { createNoteEditor, exportEditor, roundTrip } from './noteMarkdownTestHelpers';
 
@@ -33,10 +34,27 @@ describe('note link text on export', () => {
     ['a[b', 'See [a\\[b](syllepsis://note/n1) now'],
     ['x [y] z', 'See [x \\[y\\] z](syllepsis://note/n1) now'],
     ['q]](r', 'See [q\\]\\](r](syllepsis://note/n1) now'],
-  ])('escapes the brackets of %j so it stays one link', (linkText, expectedMarkdown) => {
+    ['The ` mark', 'See [The \\` mark](syllepsis://note/n1) now'],
+    ['Use `x`', 'See [Use \\`x\\`](syllepsis://note/n1) now'],
+  ])('escapes the brackets and backticks of %j so it stays one link', (linkText, expectedMarkdown) => {
     const exported = exportEditor(editorWithLink(linkText));
     expect(exported).toBe(expectedMarkdown);
     expect(importedLinks(exported)).toEqual([{ text: linkText, url: NOTE_URL }]);
+  });
+
+  it('escapes a backtick once in formatted link text', () => {
+    const editor = editorWithLink('The ` mark');
+    editor.update(() => { $getRoot().getAllTextNodes()[1].setFormat('bold'); }, { discrete: true });
+    expect(exportEditor(editor)).toBe('See [**The \\` mark**](syllepsis://note/n1) now');
+  });
+
+  it('keeps a title\'s backtick escaped when text with another one is typed after the link', () => {
+    const editor = createNoteEditor();
+    editor.update(() => {
+      $importNoteMarkdown(`On ${noteLinkMarkdown('The ` mark', 'n1')}: `, noteMarkdownTransformers([]));
+      $getRoot().getLastDescendant()!.insertAfter($createTextNode('press ` twice'));
+    }, { discrete: true });
+    expect(exportEditor(editor)).toBe('On [The \\` mark](syllepsis://note/n1): press ` twice');
   });
 
   it('keeps a backslash in link text', () => {

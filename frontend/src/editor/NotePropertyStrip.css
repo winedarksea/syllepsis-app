@@ -124,3 +124,12 @@
 .note-property-strip__row > :last-child {
   min-inline-size: 0;
 }
+
+.note-property-strip--rows > .task-handoff-lines {
+  padding-block-start: var(--sp-2);
+}
+
+/* The strip's quiet button color would hide that this one leads to another note. */
+.note-property-strip .task-handoff-lines__link {
+  color: var(--color-accent);
+}
