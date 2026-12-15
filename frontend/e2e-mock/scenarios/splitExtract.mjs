@@ -1,12 +1,16 @@
 // Split and extract on the reviewer's 20-trial journal: split before a picked heading with both
 // halves previewed; select repeated text in Read mode and be asked which occurrence; extract a
-// unique paragraph to a linked note and see the link where the text was.
+// unique paragraph to a linked note and see the link where the text was. On desktop the rail's
+// outline opens the same dialogs: at the clicked heading, even when an earlier one has its name.
 
 import {
   JOURNAL_NOTE_TITLE, MOUNTING_ANGLE_PHRASE,
 } from '../fixtures/books/soundLocalizationBook.js';
 import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
 
+const LEADING_HEADING = 'Running log';
+const REPEATED_HEADING = 'Trial 17';
+const REPEATED_HEADING_LAST_TEXT = 'Repeat run with the second rig.';
 const SPLIT_BEFORE_HEADING = 'Trial 14';
 // Appears once per trial, so Edit/Read selections of it are ambiguous.
 const REPEATED_PHRASE = '40 stimuli per block.';
@@ -35,18 +39,87 @@ async function selectRenderedText(page, text, { wholeParagraph }) {
   await page.waitForTimeout(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
 }
 
+/** Starts the journal with a heading, and ends it with a second section under one it already has. */
+async function addLeadingAndRepeatedHeadings(page) {
+  await page.evaluate(([title, leadingHeading, repeatedHeading, text]) => {
+    const journal = window.__E2E_MOCK_STATE.liveNotes().find((note) => note.title === title);
+    journal.body = `## ${leadingHeading}\n\n${journal.body.trimEnd()}\n\n## ${repeatedHeading}\n\n${text}\n`;
+    journal.baseline_body = journal.body;
+  }, [JOURNAL_NOTE_TITLE, LEADING_HEADING, REPEATED_HEADING, REPEATED_HEADING_LAST_TEXT]);
+}
+
+async function chooseOutlineHeadingAction(page, headingMenuButton, actionName) {
+  await headingMenuButton.scrollIntoViewIfNeeded();
+  await headingMenuButton.click();
+  await page.getByRole('menuitem', { name: actionName }).click();
+}
+
 export default {
   name: 'split-extract',
   description: 'Split before a heading, ambiguous selection asks, extract to a linked note',
   async run(context) {
-    const { page, shot, step, check, settle } = context;
+    const { page, shot, step, check, settle, isPhone } = context;
     await context.openBookFromPicker('Sound localization');
+    await addLeadingAndRepeatedHeadings(page);
 
     await step('open-journal', async () => {
       await context.runSearch(MOUNTING_ANGLE_PHRASE);
       await context.openListRow(JOURNAL_NOTE_TITLE);
       await context.expectViewRendered('Journal', page.locator('.editor-read-body'));
     });
+
+    // Phones have no outline; there Split and Extract stay in the More menu.
+    if (!isPhone) {
+      const outline = page.getByRole('region', { name: 'Outline' });
+      const menuButtonsFor = (heading) => outline.getByRole('button', { name: `Actions for ${heading}`, exact: true });
+      const splitDialog = page.getByRole('dialog', { name: 'Split note' });
+      const cancelSplit = async () => {
+        await splitDialog.getByRole('button', { name: 'Cancel' }).click();
+        await splitDialog.waitFor({ state: 'detached' });
+      };
+
+      await step('outline-split-at-repeated-heading', async () => {
+        const repeats = menuButtonsFor(REPEATED_HEADING);
+        check('outline: both repeats are listed', await repeats.count() === 2, await repeats.count());
+        await repeats.last().scrollIntoViewIfNeeded();
+        await repeats.last().click();
+        await shot('outline-heading-menu');
+        await page.getByRole('menuitem', { name: 'Split before this heading…' }).click();
+        await splitDialog.waitFor({ state: 'visible' });
+        await settle(SETTLE_TIMINGS_MILLISECONDS.afterPreviewRefresh);
+        const secondPreview = await splitDialog.locator('.editor-split-preview pre').nth(1).innerText();
+        check('outline: the preview splits at the repeat that was clicked', secondPreview.includes(REPEATED_HEADING_LAST_TEXT)
+          && secondPreview.split('## ').length === 2, secondPreview.slice(0, 80));
+        const chosenInView = await splitDialog.getByRole('radio', { checked: true }).evaluate((radio) => {
+          const list = radio.closest('.note-structure-heading-list').getBoundingClientRect();
+          const choice = radio.getBoundingClientRect();
+          return choice.top >= list.top && choice.bottom <= list.bottom;
+        });
+        check('outline: the chosen heading is scrolled into view in the dialog', chosenInView);
+        await shot('outline-split-dialog');
+        await cancelSplit();
+      });
+
+      await step('outline-first-heading-says-why', async () => {
+        await chooseOutlineHeadingAction(page, menuButtonsFor(LEADING_HEADING), 'Split before this heading…');
+        await splitDialog.getByText(/starts the note, so there is nothing before it/).waitFor({ state: 'visible' });
+        check('outline: no other heading is chosen instead', await splitDialog.getByRole('radio', { checked: true }).count() === 0);
+        check('outline: Split note is disabled', await splitDialog.getByRole('button', { name: 'Split note' }).isDisabled());
+        await shot('outline-first-heading');
+        await cancelSplit();
+      });
+
+      await step('outline-extract-selection', async () => {
+        await selectRenderedText(page, UNIQUE_PARAGRAPH_START, { wholeParagraph: true });
+        await chooseOutlineHeadingAction(page, menuButtonsFor('Trial 3'), 'Extract selection');
+        const dialog = page.getByRole('dialog', { name: 'Extract to linked note' });
+        await dialog.waitFor({ state: 'visible' });
+        const title = await dialog.getByLabel('New note title').inputValue();
+        check('outline: extracts the selection made before opening the menu', title.startsWith(UNIQUE_PARAGRAPH_START), title);
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await dialog.waitFor({ state: 'detached' });
+      });
+    }
 
     await step('split-before-heading', async () => {
       await context.runEditorAction(/^Split$/);

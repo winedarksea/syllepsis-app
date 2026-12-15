@@ -1172,7 +1172,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
   });
 
   const openNoteForEditing = useCallback((id: string) => openEditor(id, 'edit'), [openEditor]);
-  const { structureMenuItems, structureDialogs, placementWarnings, dismissPlacementWarnings } = useNoteStructureActions({
+  const { structureMenuItems, structureMenuItemsForHeading, structureDialogs, placementWarnings, dismissPlacementWarnings } = useNoteStructureActions({
     note, mode, currentBodyRef, rawTextareaRef, flushPendingBody, persistBeforeLeaving, reloadFromDisk,
     unsavedTextBlockedMessage: UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE,
     onNoteRestructured: applyRestructuredNote,
@@ -1596,7 +1596,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
 
       <EditorRail
         docked={railDocked} note={note} mode={mode} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead} currentBody={bodyForRead}
-        editorContainerRef={editorContainerRef} secondaryLoadQueue={secondaryLoadQueue}
+        editorContainerRef={editorContainerRef} secondaryLoadQueue={secondaryLoadQueue} headingMenuItems={structureMenuItemsForHeading}
         commentary={{
           open: commentaryOpen, count: commentaryCount, focusId: commentaryFocusId, onOpen: () => setCommentaryOpen(true),
           onClose: () => { setCommentaryOpen(false); clearCommentaryFocus(); },

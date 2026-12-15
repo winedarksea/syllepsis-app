@@ -3,17 +3,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HeadingSplitPoint } from '../types';
 import { useNoteStructureActions } from './useNoteStructureActions';
+import { OverflowMenu } from '../components/OverflowMenu';
 import { unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   splitNote: vi.fn(),
+  noteHeadingSplitPoints: vi.fn(async (): Promise<HeadingSplitPoint[]> => []),
 }));
 
 vi.mock('../lib/api', () => ({
   api: {
     splitNote: mocks.splitNote,
-    noteHeadingSplitPoints: vi.fn(async () => []),
+    noteHeadingSplitPoints: mocks.noteHeadingSplitPoints,
     extractNoteRange: vi.fn(),
   },
 }));
@@ -23,6 +26,31 @@ afterEach(cleanup);
 const PREVIEWED_BODY = 'alpha beta';
 const CHANGED_ON_DISK_BODY = 'alpha gamma delta';
 const NOTE_CHANGED_REFUSAL = 'the note changed since the split point was chosen, so nothing was split; choose where to split again';
+
+const SPLITTABLE_BODY = 'Intro.\n\n## Trial 14\n\nsaved';
+
+/** The outline's menu for `SPLITTABLE_BODY`'s only heading, with text still waiting to be flushed. */
+function OutlineMenuHost({ pinLocked = false }: { pinLocked?: boolean }) {
+  const currentBodyRef = useRef(SPLITTABLE_BODY);
+  const { structureMenuItemsForHeading, structureDialogs } = useNoteStructureActions({
+    note: unlockedNote({ body: SPLITTABLE_BODY, pin_locked: pinLocked }),
+    mode: 'edit',
+    currentBodyRef,
+    rawTextareaRef: createRef<HTMLTextAreaElement>(),
+    flushPendingBody: () => { currentBodyRef.current = `${SPLITTABLE_BODY} and just typed`; },
+    persistBeforeLeaving: async () => true,
+    reloadFromDisk: async () => {},
+    unsavedTextBlockedMessage: 'unsaved',
+    onNoteRestructured: () => {},
+    openNote: () => {},
+  });
+  return (
+    <>
+      <OverflowMenu items={structureMenuItemsForHeading({ headingIndex: 0, outlinedBody: SPLITTABLE_BODY })} triggerAriaLabel="Heading" />
+      {structureDialogs}
+    </>
+  );
+}
 
 function StructureActionsHost({ reloadFromDisk }: { reloadFromDisk: (currentBodyRef: { current: string }) => Promise<void> }) {
   const currentBodyRef = useRef(PREVIEWED_BODY);
@@ -75,5 +103,27 @@ describe('useNoteStructureActions split', () => {
     expect(reloadFromDisk).toHaveBeenCalled();
     // The preview now shows the text on disk, so choosing again cuts what is stored.
     expect(await screen.findByText('gamma delta')).toBeTruthy();
+  });
+});
+
+describe('useNoteStructureActions from the outline', () => {
+  it('previews the split at the heading, just-typed text included', async () => {
+    mocks.noteHeadingSplitPoints.mockResolvedValueOnce([
+      { level: 2, text: 'Trial 14', byte_start: SPLITTABLE_BODY.indexOf('## Trial 14') },
+    ]);
+    render(<OutlineMenuHost />);
+    fireEvent.click(screen.getByRole('button', { name: 'Heading' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Split before this heading…' }));
+    expect((await screen.findByRole('radio', { name: 'Before “Trial 14”' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('## Trial 14 saved and just typed')).toBeTruthy();
+  });
+
+  it('offers neither action on a locked note, and says why', () => {
+    render(<OutlineMenuHost pinLocked />);
+    fireEvent.click(screen.getByRole('button', { name: 'Heading' }));
+    for (const item of screen.getAllByRole('menuitem') as HTMLButtonElement[]) {
+      expect(item.disabled).toBe(true);
+      expect(item.title).toBe('PIN-locked notes cannot be split');
+    }
   });
 });

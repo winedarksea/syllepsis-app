@@ -7,6 +7,7 @@ export const EDITOR_RAIL_CONFIG = {
   minimumEditorWidthForRailPixels: 1040,
   /** Outline entries deeper than this are indented no further, so deep nesting stays readable. */
   maximumOutlineIndentLevel: 4,
+  outlineMenuIconSizePixels: 18,
 } as const;
 
 export const EDITOR_RAIL_SECTION_LABELS = {

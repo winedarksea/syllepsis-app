@@ -2,12 +2,13 @@
 // preview. Like MergeDialog, it stays open until the split succeeds and shows the error text when
 // core refuses (locked note, failed save).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
 import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
 import { describeError } from '../lib/describeError';
 import type { HeadingSplitPoint } from '../types';
 import { splitPreview } from './noteStructurePreview';
+import { matchOutlineHeadingToSplitPoint, type OutlineHeadingRequest, type OutlineHeadingSplitMatch } from './outlineHeadingSplitPoint';
 import { snapToCodePointBoundary, splitPointWithExpectedText, utf8ByteOffsetToUtf16Index, type SplitPointWithExpectedText } from './splitOffset';
 import './NoteStructureDialogs.css';
 
@@ -24,6 +25,7 @@ export type SplitRunner = (splitPoint: SplitPointWithExpectedText, secondTitle?:
 export function SplitDialog({
   body,
   sourceCursorIndex,
+  requestedHeading = null,
   loadHeadingSplitPoints,
   onClose,
   onSplit,
@@ -31,6 +33,9 @@ export function SplitDialog({
   body: string;
   /** The Source textarea's cursor (UTF-16), offered as "Split at cursor"; null outside Source. */
   sourceCursorIndex: number | null;
+  /** The outline heading to split before, preselected when the note can be split there. Must keep
+   *  its identity between renders, or the writer's own choice is reset. */
+  requestedHeading?: OutlineHeadingRequest | null;
   loadHeadingSplitPoints: (body: string) => Promise<HeadingSplitPoint[]>;
   onClose: () => void;
   onSplit: SplitRunner;
@@ -41,22 +46,40 @@ export function SplitDialog({
   const cursorPreview = cursorIndex === null ? null : splitPreview(body, cursorIndex);
   // A cursor at the very start or end would leave one note empty, so it is not offered.
   const cursorSplitsText = !!cursorPreview?.first && !!cursorPreview.second;
-  const [choice, setChoice] = useState<string | null>(cursorSplitsText ? CURSOR_CHOICE : null);
+  const [choice, setChoice] = useState<string | null>(cursorSplitsText && !requestedHeading ? CURSOR_CHOICE : null);
   const [secondTitle, setSecondTitle] = useState('');
   const [splitting, setSplitting] = useState(false);
   const [splitError, setSplitError] = useState<string | null>(null);
+  const headingListRef = useRef<HTMLDivElement>(null);
+  /** Where `requestedHeading` is among the loaded split points; null when none was requested. */
+  const [requestedMatch, setRequestedMatch] = useState<OutlineHeadingSplitMatch | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     loadHeadingSplitPoints(body)
       .then((points) => {
         if (cancelled) return;
+        const requested = requestedHeading && matchOutlineHeadingToSplitPoint(requestedHeading, body, points);
         setHeadings(points);
-        setChoice((current) => current ?? (points.length > 0 ? HEADING_CHOICE_PREFIX + points[0].byte_start : null));
+        setRequestedMatch(requested);
+        // A requested heading that cannot be split at leaves nothing chosen: another heading
+        // preselected in its place could be split at by mistake.
+        const defaultPoint = requested
+          ? (requested.kind === 'split-point' ? requested.splitPoint : undefined)
+          : points.at(0);
+        setChoice((current) => current ?? (defaultPoint ? HEADING_CHOICE_PREFIX + defaultPoint.byte_start : null));
       })
       .catch((error) => { if (!cancelled) setHeadingLoadError(describeError(error).summary); });
     return () => { cancelled = true; };
-  }, [body, loadHeadingSplitPoints]);
+  }, [body, loadHeadingSplitPoints, requestedHeading]);
+
+  // In a long note the requested heading can be far down the list, out of sight.
+  useEffect(() => {
+    const headingList = headingListRef.current;
+    const requestedChoice = headingList?.querySelector('input:checked')?.closest('label');
+    if (!headingList || !requestedChoice || requestedMatch?.kind !== 'split-point') return;
+    headingList.scrollTop += requestedChoice.getBoundingClientRect().top - headingList.getBoundingClientRect().top;
+  }, [requestedMatch]);
 
   const chosenHeading = useMemo(
     () => headings?.find((heading) => HEADING_CHOICE_PREFIX + heading.byte_start === choice) ?? null,
@@ -115,10 +138,20 @@ export function SplitDialog({
             <span>Split at cursor</span>
           </label>
         )}
+        {requestedMatch?.kind === 'starts-the-note' && (
+          <p className="note-structure-hint" role="status">
+            “{requestedMatch.headingText || 'Untitled heading'}” starts the note, so there is nothing before it to split off.
+          </p>
+        )}
+        {requestedMatch?.kind === 'not-found' && (
+          <p className="note-structure-hint" role="status">
+            That heading could not be matched to the note’s current text. Choose where to split.
+          </p>
+        )}
         {headings === null && !headingLoadError && <p className="note-structure-hint">Finding headings…</p>}
         {headingLoadError && <p className="note-structure-hint" role="alert">Could not list the headings: {headingLoadError}</p>}
         {headings && headings.length > 0 && (
-          <div className="note-structure-heading-list" role="group" aria-label="Split before this heading">
+          <div ref={headingListRef} className="note-structure-heading-list" role="group" aria-label="Split before this heading">
             {headings.map((heading) => (
               <label
                 key={heading.byte_start}
@@ -136,7 +169,7 @@ export function SplitDialog({
             ))}
           </div>
         )}
-        {noSplitPoint && (
+        {noSplitPoint && requestedMatch?.kind !== 'starts-the-note' && (
           <p className="note-structure-hint">
             This note has no headings to split before. Add a heading where the second note should
             start, or switch to Source and put the cursor there.
