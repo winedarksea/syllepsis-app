@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use super::confirmation_delay::is_trashed_lock_note_awaiting_confirmation_delay;
 use super::finalize_due_unlock_requests;
 use crate::app::merge_redirects::write_purged_merge_redirect;
+use crate::app::open_questions::delete_open_questions_about_purged_note;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::model::{Note, PriorEdge, PriorRef};
@@ -137,6 +138,7 @@ fn purge_notes_where(
         // Before the delete: a failure leaves the note in the trash for the next run instead of
         // aborting the purge after a note is already gone.
         purge_duplicate_dismissals(book, &note.id)?;
+        delete_open_questions_about_purged_note(book, &note, category_privacy.as_ref())?;
         book.delete_note(&note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;

@@ -135,10 +135,10 @@ fn read_reviewable_note_if_present(
         .filter(|note| note_is_reviewable(category_privacy, note)))
 }
 
-/// A note the review queue may show or act on: in the default search corpus (which already leaves
+/// A note a review surface (the duplicate queue, open questions) may show or act on: in the default search corpus (which already leaves
 /// out PIN-locked, hidden, excluded, trashed and category-withheld notes). The lock is checked
 /// explicitly as well, since ciphertext must never be linked into or matched.
-fn note_is_reviewable(category_privacy: &CategoryPrivacyFlags, note: &Note) -> bool {
+pub(crate) fn note_is_reviewable(category_privacy: &CategoryPrivacyFlags, note: &Note) -> bool {
     !note.is_pin_locked() && category_privacy.note_is_searchable_by_default(note)
 }
 

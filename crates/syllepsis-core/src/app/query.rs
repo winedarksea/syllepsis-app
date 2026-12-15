@@ -17,9 +17,7 @@
 use std::collections::HashSet;
 
 use crate::app::dto::NoteDto;
-use crate::app::merge_redirects::{
-    merged_note_is_private, resolve_note_redirect_admitting, MergeRedirectHop,
-};
+use crate::app::merge_redirects::resolve_note_redirect_through_public_merges;
 use crate::app::search::category_privacy_flags;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
@@ -184,11 +182,7 @@ pub(crate) fn resolve_served_note(
     let category_privacy: CategoryPrivacyFlags = category_privacy_flags(book)?;
     // Every merged hop must have been public too: otherwise asking for a private source's id
     // would reveal where its text went once the target is public.
-    let hop_is_public = |hop: MergeRedirectHop| match hop {
-        MergeRedirectHop::TrashedNote(note) => !merged_note_is_private(&category_privacy, note),
-        MergeRedirectHop::PurgedRedirect(redirect) => !redirect.source_was_private,
-    };
-    let note_id = match resolve_note_redirect_admitting(book, id, hop_is_public) {
+    let note_id = match resolve_note_redirect_through_public_merges(book, &category_privacy, id) {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return Ok(None),
         Err(CoreError::InvalidBook(reason)) => {

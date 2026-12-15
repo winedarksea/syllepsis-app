@@ -15,6 +15,7 @@ pub mod merge_redirects;
 pub mod note_backlinks;
 pub mod note_link_targets;
 pub mod notebox_badges;
+pub mod open_questions;
 pub mod pack;
 pub mod pack_manifest;
 pub mod pack_manifest_privacy;

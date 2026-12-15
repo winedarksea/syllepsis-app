@@ -25,6 +25,7 @@ pub mod note_listings;
 pub mod note_structure;
 pub mod notebox_badges;
 pub mod notes;
+pub mod open_questions;
 pub mod pack;
 pub mod picked_file_display_name;
 pub mod picked_file_localizer;

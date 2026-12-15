@@ -140,6 +140,20 @@ pub fn resolve_note_redirect_admitting(
     })
 }
 
+/// [`resolve_note_redirect`] for a surface that shows only what the default view does: a chain
+/// passing through a merged note that was private answers `Ok(None)`, since following it would
+/// reveal where that note's text went. The note the chain ends on is still the caller's to gate.
+pub(crate) fn resolve_note_redirect_through_public_merges(
+    book: &Book,
+    category_privacy: &CategoryPrivacyFlags,
+    id: &str,
+) -> CoreResult<Option<NoteId>> {
+    resolve_note_redirect_admitting(book, id, |hop| match hop {
+        MergeRedirectHop::TrashedNote(note) => !merged_note_is_private(category_privacy, note),
+        MergeRedirectHop::PurgedRedirect(redirect) => !redirect.source_was_private,
+    })
+}
+
 fn step_for_existing_note(note: &Note) -> RedirectStep {
     match &note.metadata.lifecycle.merged_into {
         Some(next) => RedirectStep::MergedNote(next.clone()),
