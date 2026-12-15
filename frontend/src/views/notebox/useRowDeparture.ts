@@ -14,14 +14,24 @@ export const ROW_SHIFT_CLICK_GUARD_MS = 500;
 const NOTEBOX_ROW_NOTE_ID_ATTRIBUTE = 'data-notebox-note-id';
 const ROW_OPEN_CONTROL_SELECTOR = '.list-row__body';
 const ROW_CONTROL_SELECTORS = [
-  '.notebox-row__keep-as-reference', '.notebox-row__place', '.notebox-row__menu-trigger', '.notebox-row__status-trigger',
+  '.notebox-row__compare', '.notebox-row__keep-as-reference', '.notebox-row__place', '.notebox-row__menu-trigger', '.notebox-row__status-trigger',
   ROW_OPEN_CONTROL_SELECTOR,
 ];
 const LIST_HEADING_SELECTOR = '.page-header-title';
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
 
 interface FocusedRowControl {
   noteId: string;
   controlSelector: string;
+}
+
+/** A focused row that left, until focus has somewhere to go. */
+interface DepartedRow extends FocusedRowControl {
+  noteIdsBefore: readonly string[];
+}
+
+function focusIsOnNothing(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
 }
 
 function focusedRowControl(target: Element): FocusedRowControl | null {
@@ -93,13 +103,38 @@ export function useRowDeparture(
   const rowsShiftedAtRef = useRef(Number.NEGATIVE_INFINITY);
   const previousListRef = useRef<{ listSetupKey: string; noteIds: readonly string[] } | null>(null);
 
+  const departedRowRef = useRef<DepartedRow | null>(null);
+
+  const settleFocusOfDepartedRow = useCallback(() => {
+    const departedRow = departedRowRef.current;
+    if (!departedRow || !viewRef.current) return;
+    // A dialog that outlives the row (Compare closes after its merge) gives focus back to a
+    // button that is gone, so wait for it to close.
+    if (document.activeElement?.closest(DIALOG_SELECTOR)) return;
+    // Focus that moved on by itself, and pointer users, are left alone.
+    if (focusIsOnNothing() && latestInputWasKeyboardRef.current) {
+      const listedNoteIds = new Set(previousListRef.current?.noteIds);
+      focusRowOrHeading(
+        viewRef.current,
+        remainingNeighbour(departedRow.noteIdsBefore, departedRow.noteId, listedNoteIds),
+        departedRow.controlSelector,
+      );
+      // A closing dialog keeps the page inert until its own cleanup; the next call gets through.
+      if (focusIsOnNothing()) return;
+    }
+    departedRowRef.current = null;
+  }, [viewRef, latestInputWasKeyboardRef]);
+
   // Layout effect: "Place and next" opens its next dialog in the same commit, and that dialog
   // remembers the element focused by then as the one to return to.
   useLayoutEffect(() => {
     const previous = previousListRef.current;
     const noteIds = orderedNotes.map((note) => note.id);
     previousListRef.current = { listSetupKey, noteIds };
-    if (!previous || previous.listSetupKey !== listSetupKey) return;
+    if (!previous || previous.listSetupKey !== listSetupKey) {
+      departedRowRef.current = null;
+      return;
+    }
     const listedNoteIds = new Set(noteIds);
     if (previous.noteIds.every((noteId) => listedNoteIds.has(noteId))) return;
     rowsShiftedAtRef.current = performance.now();
@@ -107,13 +142,11 @@ export function useRowDeparture(
     const lastFocused = lastFocusedControlRef.current;
     if (!lastFocused || listedNoteIds.has(lastFocused.noteId)) return;
     lastFocusedControlRef.current = null;
-    // Focus that moved on by itself, and pointer users, are left alone.
-    const focusWasLost = document.activeElement === null || document.activeElement === document.body;
-    if (!focusWasLost || !latestInputWasKeyboardRef.current || !viewRef.current) return;
-    focusRowOrHeading(
-      viewRef.current, remainingNeighbour(previous.noteIds, lastFocused.noteId, listedNoteIds), lastFocused.controlSelector,
-    );
-  }, [orderedNotes, listSetupKey, viewRef, latestInputWasKeyboardRef]);
+    departedRowRef.current = { ...lastFocused, noteIdsBefore: previous.noteIds };
+    settleFocusOfDepartedRow();
+  }, [orderedNotes, listSetupKey, settleFocusOfDepartedRow]);
+  // After every render, so also the one that closes a dialog (whose cleanup runs before this).
+  useEffect(settleFocusOfDepartedRow);
 
   const onFocus = useCallback((event: FocusEvent<HTMLElement>) => {
     lastFocusedControlRef.current = focusedRowControl(event.target) ?? lastFocusedControlRef.current;

@@ -1,17 +1,19 @@
 // A task row's status control: a sibling of the row's open button (never nested in it), so
 // keyboard and touch users reach it directly. Writes only the status (and the dates core derives
 // from it) through `set_note_workflow_status`, never the body. Done on a task with unchecked items
-// goes through the shared finish flow, which may offer a follow-up.
+// goes through the shared finish flow, which may offer a follow-up; the menu's last entry asks for
+// one outright, as in Tasks.
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { OverflowMenu, type OverflowMenuRadioItem } from '../../components/OverflowMenu';
+import { OverflowMenu, type OverflowMenuAnyEntry } from '../../components/OverflowMenu';
 import { api } from '../../lib/api';
 import { localDateString } from '../../lib/localDate';
 import { showErrorToast } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus } from '../../types';
 import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS } from '../tasks/taskModel';
-import { useFinishTaskFlow } from '../tasks/useFinishTaskFlow';
+import { followUpChoiceLabel } from '../tasks/taskHandoff';
+import { useFinishTaskFlow, type FinishTaskSubject } from '../tasks/useFinishTaskFlow';
 
 const STATUS_TRIGGER_ICON_SIZE_PX = 16;
 
@@ -46,24 +48,26 @@ export function NoteboxRowStatusMenu({
       setSaving(false);
     }
   };
-  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+  const { requestStatusChange, requestFinishWithFollowUp, finishTaskDialog } = useFinishTaskFlow({
     applyStatus: writeStatus,
     onFinishedWithFollowUp: (outcome) => onFinishedWithFollowUp(outcome.original),
   });
 
+  const finishSubject: FinishTaskSubject = {
+    noteId: note.id,
+    title: noteTitle,
+    categories: note.categories,
+    alreadyDone: currentStatus === 'done',
+    // A PIN-locked task (even unlocked) cannot get a follow-up, so Done stays a plain change. A
+    // list preview holds only the start of the body: the flow then reads the stored note.
+    bodyMarkdown: note.pin_locked ? null : (note.body_is_preview ? undefined : note.body),
+  };
   const chooseStatus = async (status: NoteStatus | null) => {
     if (status === currentStatus || saving) return;
-    await requestStatusChange({
-      noteId: note.id,
-      title: noteTitle,
-      categories: note.categories,
-      // A PIN-locked task (even unlocked) cannot get a follow-up, so Done stays a plain change. A
-      // list preview holds only the start of the body: the flow then reads the stored note.
-      bodyMarkdown: note.pin_locked ? null : (note.body_is_preview ? undefined : note.body),
-    }, status);
+    await requestStatusChange(finishSubject, status);
   };
 
-  const statusItems: OverflowMenuRadioItem[] = TASK_STATUS_CHOICES.map((status) => ({
+  const statusItems = TASK_STATUS_CHOICES.map((status): OverflowMenuAnyEntry => ({
     type: 'radio',
     key: status ?? 'none',
     label: noteStatusLabel(status),
@@ -71,11 +75,23 @@ export function NoteboxRowStatusMenu({
     disabled: saving,
     onSelect: () => { void chooseStatus(status); },
   }));
+  const followUpLabel = note.pin_locked
+    ? null
+    : followUpChoiceLabel(currentStatus, note.metadata.handoff?.handed_off_to?.at(-1));
+  const followUpItems: OverflowMenuAnyEntry[] = followUpLabel
+    ? [
+      { type: 'separator', key: 'before-follow-up' },
+      {
+        key: 'follow-up', label: followUpLabel, disabled: saving,
+        onSelect: () => { void requestFinishWithFollowUp(finishSubject); },
+      },
+    ]
+    : [];
 
   return (
     <>
       <OverflowMenu
-        items={statusItems}
+        items={[...statusItems, ...followUpItems]}
         className="notebox-row__status"
         triggerClassName="btn btn--ghost btn--sm notebox-row__status-trigger"
         triggerAriaLabel={`Status of ${noteTitle}: ${currentLabel}`}
