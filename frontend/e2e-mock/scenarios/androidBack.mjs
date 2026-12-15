@@ -89,7 +89,7 @@ export default {
     });
 
     await step('peek-over-note', async () => {
-      await page.locator('.list-row').first().click();
+      await page.locator('.list-row__body').first().click();
       await settle();
       await context.expectViewRendered('Editor', page.locator('.editor-header-more-trigger'));
       const toggle = page.locator('.rc-toggle:visible').first();
