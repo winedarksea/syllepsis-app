@@ -5,7 +5,6 @@ import {
   importKeepsNotesAsReference, KEEP_AS_REFERENCE_NEEDS_NO_PLACEMENT_REASON, KEEP_AS_REFERENCE_OFFER,
   keepAsReferenceIsAvailable, keptOutsideManuscriptPreview,
 } from './importKeepAsReference';
-import { SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON } from './importSourceChoice';
 import type { PlacementMode } from './ImportControls';
 
 interface ImportKeepAsReferenceFieldProps {
@@ -14,13 +13,14 @@ interface ImportKeepAsReferenceFieldProps {
   placementMode: PlacementMode;
   /** Notes Import would save now; 0 without a preview. */
   noteCount: number;
-  /** The rest of a part-way import waits: it must land where the saved notes did. */
-  lockedForRetry: boolean;
+  /** Set while the rest of a part-way import waits: the box is locked along with Placement, whose
+   * reason (the element with this id, just above) covers both. */
+  lockReasonId: string | undefined;
   disabled: boolean;
 }
 
 export function ImportKeepAsReferenceField({
-  keepAsReference, onChange, placementMode, noteCount, lockedForRetry, disabled,
+  keepAsReference, onChange, placementMode, noteCount, lockReasonId, disabled,
 }: ImportKeepAsReferenceFieldProps) {
   const effectId = useId();
   const available = keepAsReferenceIsAvailable({ placementMode });
@@ -35,14 +35,13 @@ export function ImportKeepAsReferenceField({
         <input
           type="checkbox"
           checked={checked}
-          disabled={disabled || lockedForRetry || !available}
-          aria-describedby={effectId}
+          disabled={disabled || lockReasonId !== undefined || !available}
+          aria-describedby={lockReasonId ? `${effectId} ${lockReasonId}` : effectId}
           onChange={(event) => onChange(event.target.checked)}
         />
         <span>Keep all as reference</span>
       </label>
       <p className="ti-source-choice-hint" id={effectId} role="status">{effect}</p>
-      {available && lockedForRetry && <p className="ti-source-choice-hint">{SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON}</p>}
     </div>
   );
 }

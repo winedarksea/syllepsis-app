@@ -4,7 +4,9 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { TextImportView } from './text-import/TextImportView';
+import { useConfirmDialogStore } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import type { TextImportCommitRequest } from '../types';
 import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
@@ -16,6 +18,7 @@ const MINTED_BATCH_ID = '01jf3k6w0000000000000000ef';
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
   listPlugins: vi.fn(),
+  readTextImportFile: vi.fn(),
   llmRouteStatuses: vi.fn(),
   previewTextImport: vi.fn(),
   commitTextImport: vi.fn(),
@@ -149,5 +152,86 @@ describe('TextImportView Keep all as reference', () => {
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
     expect(commitRequest(0)).not.toHaveProperty('keep_as_reference');
     expect(commitRequest(0).placement).toEqual({ kind: 'category', category: 'lab' });
+  });
+});
+
+describe('TextImportView after a part-way import', () => {
+  const LAB = { name: 'lab', long_name: 'Lab', heading_level: 1, hidden_in_lists: false };
+  const LOCK_REASON = /^Kept as it was for the notes already saved/;
+  const select = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name });
+  const describedBy = (element: HTMLElement) => (element.getAttribute('aria-describedby') ?? '').split(' ')
+    .map((id) => document.getElementById(id)?.textContent).join(' ');
+
+  async function importPartWay() {
+    apiMocks.commitTextImport
+      .mockResolvedValueOnce(commitReport({
+        imported: ['n1'], imported_item_positions: [0], failure: { item_position: 1, message: 'disk full' }, import_batch_id: MINTED_BATCH_ID,
+      }))
+      .mockResolvedValueOnce(commitReport({ imported: ['n2'], imported_item_positions: [0], import_batch_id: MINTED_BATCH_ID }));
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await screen.findByText(/Imported 1 note before the import stopped/);
+  }
+
+  async function previewOwnNotes() {
+    useStore.setState({ categories: [LAB] });
+    await previewAsSource(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
+  }
+
+  it('locks Placement with the reason, until a new preview', async () => {
+    await previewOwnNotes();
+    expect(select('Placement').disabled).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep all as reference' }));
+    await importPartWay();
+    expect(select('Placement').disabled).toBe(true);
+    expect(describedBy(select('Placement'))).toMatch(LOCK_REASON);
+
+    apiMocks.previewTextImport.mockResolvedValueOnce(preview(['Alpha', 'Beta']));
+    fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+    // The remainder counts as edited, so a new preview asks first.
+    await waitFor(() => expect(useConfirmDialogStore.getState().pendingRequests).toHaveLength(1));
+    const { pendingRequests, answerRequest } = useConfirmDialogStore.getState();
+    answerRequest(pendingRequests[0].requestId, true);
+    await waitFor(() => expect(select('Placement').disabled).toBe(false));
+  });
+
+  it('locks the chosen category too, and sends it again for the rest', async () => {
+    await previewOwnNotes();
+    fireEvent.change(select('Placement'), { target: { value: 'category' } });
+    fireEvent.change(select('Category'), { target: { value: 'lab' } });
+    await importPartWay();
+    expect(select('Category').disabled).toBe(true);
+    expect(describedBy(select('Category'))).toMatch(LOCK_REASON);
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 note/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect(commitRequest(1).placement).toEqual({ kind: 'category', category: 'lab' });
+  });
+
+  it('locks Placement while a commit runs, since it may stop part-way', async () => {
+    await previewOwnNotes();
+    apiMocks.commitTextImport.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await waitFor(() => expect(select('Placement').disabled).toBe(true));
+    expect(screen.queryByText(LOCK_REASON)).toBeNull();
+  });
+
+  it('keeps the batch label when the source text is edited and the edited preview kept', async () => {
+    vi.mocked(openDialog).mockResolvedValueOnce('/books/trials.md');
+    apiMocks.readTextImportFile.mockResolvedValueOnce('text from the file');
+    apiMocks.previewTextImport.mockResolvedValueOnce(preview(['Alpha', 'Beta']));
+    render(<TextImportView />);
+    fireEvent.click(screen.getByRole('button', { name: /Choose file/ }));
+    await screen.findByText('Loaded trials.md.');
+    fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+    await screen.findByText('2 notes ready.', { exact: false });
+    await importPartWay();
+    fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'edited text' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep edited preview' }));
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 note/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect([commitRequest(0).origin, commitRequest(1).origin]).toEqual([
+      { import_batch_label: 'trials.md' },
+      { import_batch_id: MINTED_BATCH_ID, import_batch_label: 'trials.md' },
+    ]);
   });
 });

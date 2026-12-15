@@ -74,6 +74,8 @@ export function useImportCommit({
     if (!preview || commitDisabled) return;
     setBusy(true);
     setError(null);
+    // Before the source text can change under the running commit.
+    updateDraft((draft) => ({ ...draft, importBatchLabel: origin.import_batch_label ?? null }));
     const commitSnapshot = snapshot;
     const outcomePromise = api
       .commitTextImport({
@@ -105,7 +107,7 @@ export function useImportCommit({
     setBusy(false);
   }, [
     applyCommitOutcome, commitDisabled, fileLevelFrontmatterAlreadySaved, keepReferenceField, origin, placement, preview,
-    refreshSidebarAfterCommit, setBusy, setError, snapshot,
+    refreshSidebarAfterCommit, setBusy, setError, snapshot, updateDraft,
   ]);
 
   const resumePendingCommit = useCallback(async (pendingOutcome: Promise<ImportCommitOutcome>) => {

@@ -65,7 +65,7 @@ export function TextImportView() {
   const {
     sourceText, options, source, placementMode, placementCategory, placementNoteId, keepAsReference,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds, sourceChoice,
+    fileLevelFrontmatterAlreadySaved, importBatchId, importBatchLabel, sourceFileName, savedNoteIds, sourceChoice,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -251,7 +251,8 @@ export function TextImportView() {
   );
 
   const importOrigin = useMemo(
-    () => importCommitOriginFor({ importBatchId, sourceFileName, sourceChoice }), [importBatchId, sourceFileName, sourceChoice],
+    () => importCommitOriginFor({ importBatchId, importBatchLabel, sourceFileName, sourceChoice }),
+    [importBatchId, importBatchLabel, sourceFileName, sourceChoice],
   );
   const keepReferenceField = useMemo(
     () => keepAsReferenceRequestField({ keepAsReference, placementMode }), [keepAsReference, placementMode],
