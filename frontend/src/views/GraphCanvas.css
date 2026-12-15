@@ -97,6 +97,11 @@
   opacity: 0.78;
 }
 
+/* Unrelated to the selection (graph/GraphEdges). */
+.gv-prior-edge--dimmed {
+  opacity: 0.18;
+}
+
 .gv-node {
   cursor: pointer;
 }
