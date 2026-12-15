@@ -19,6 +19,9 @@ vi.mock('../../lib/api', () => ({
   api: {
     listNotePreviews: vi.fn(),
     importBatches: vi.fn(),
+    listOpenQuestions: vi.fn(async () => []),
+    getNote: vi.fn(),
+    overlapCandidates: vi.fn(async () => []),
     sidebarSummary: vi.fn(async () => ({ categories: [], unsorted_note_count: 0, category_note_counts: {} })),
     getBookConfig: vi.fn(),
   },
@@ -93,5 +96,39 @@ describe('Notebox This import', () => {
     writeNoteboxScopePreference(BOOK, 'this_import');
     render(<UnsortedQueue />);
     expect(await screen.findByText('No imports to review')).toBeTruthy();
+  });
+
+  it('compares two selected notes and comes back to the same selection', async () => {
+    vi.mocked(api.getNote).mockImplementation(async (id) => activeNotes.find((note) => note.id === id)!);
+    writeNoteboxScopePreference(BOOK, 'this_import');
+    render(<UnsortedQueue />);
+    await screen.findByRole('status', { name: 'Import review progress' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const compareButton = screen.getByRole('button', { name: /Compare…/ }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Trial 1' }));
+    expect(compareButton.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Loose thought' }));
+    fireEvent.click(compareButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Compare notes' });
+    expect(await within(dialog).findByRole('region', { name: 'Trial 1' })).toBeTruthy();
+    expect(within(dialog).getByRole('region', { name: 'Loose thought' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(rowTitles()).toEqual(['Trial 1 again', 'Trial 1', 'Loose thought']);
+  });
+
+  it('offers a repeat\'s comparison on its row, and counts unresolved questions apart from sorting', async () => {
+    vi.mocked(api.listOpenQuestions).mockResolvedValue([{
+      id: 'q1', text: 'Which holds?', created_at: '2026-12-14T09:00:00Z', updated_at: '2026-12-14T09:00:00Z',
+      first: { note_id: 'trial-1', title: 'Trial 1' }, second: { note_id: 'own', title: 'My own note' },
+    }]);
+    writeNoteboxScopePreference(BOOK, 'this_import');
+    render(<UnsortedQueue />);
+    expect(await screen.findByRole('button', { name: 'Compare Trial 1 again with the note it repeats' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Compare Trial 1 with the note it repeats' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: '1 unresolved question' }));
+    expect(useStore.getState().view).toBe('duplicate_review');
   });
 });

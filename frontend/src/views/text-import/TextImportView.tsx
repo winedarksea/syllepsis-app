@@ -433,7 +433,7 @@ export function TextImportView() {
 
                   {showsGroups ? (
                     <ImportPreviewGroupList
-                      key={previewGeneration}
+                      key={`groups-${previewGeneration}`}
                       items={items}
                       categories={categories}
                       duplicateMatchesFor={duplicateCheck.matchesFor}

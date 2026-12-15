@@ -54,6 +54,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A card in an open group also carries a checkbox and sits inside the group's padding, so on a phone
+   its buttons wrap to a second line; on one line the last of them would be cut off. */
+.ti-group .ti-preview-list,
+.ti-group .ti-preview-item {
+  min-inline-size: 0;
+}
+
+.ti-group .ti-preview-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ti-group .ti-preview-item-header {
+  flex-wrap: wrap;
+}
+
 /* Where the group starts and ends, each on one line. */
 .ti-group__boundaries {
   display: grid;
