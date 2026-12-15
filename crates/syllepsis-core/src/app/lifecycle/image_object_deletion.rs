@@ -4,6 +4,9 @@
 //! file is only removed when nothing else (a fork, another note's inline image, a world backdrop)
 //! still uses it.
 
+use chrono::Utc;
+
+use super::deletion_records::{category_privacy_for_deletion, settle_records_before_note_deletion};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{AssetMetadata, LockMode, Note, ObjectType};
@@ -31,8 +34,8 @@ pub fn delete_image_object_now(book: &Book, id: &str) -> CoreResult<()> {
         Some(asset) => unshared_asset_relative_path(book, &note, asset)?,
         None => None,
     };
-    // Before the delete, so a failure leaves the object intact rather than half-deleted.
-    crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &id)?;
+    let category_privacy = category_privacy_for_deletion(book, std::slice::from_ref(&note))?;
+    settle_records_before_note_deletion(book, &note, category_privacy.as_ref(), Utc::now())?;
     crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
     book.delete_note(&id)?;
     if let Some(relative_path) = unshared_asset_path {

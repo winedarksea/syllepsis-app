@@ -59,12 +59,23 @@ const CODE_MASK_CHAR: char = '\u{0}';
 /// surrounding prose are unchanged. Indented code blocks are left alone: casual indentation in
 /// notes is common, and treating it as code would silently drop tags users meant.
 pub(crate) fn mask_code_regions(text: &str) -> String {
+    mask_code_where(text, |block| matches!(block, CodeBlockKind::Fenced(_)))
+}
+
+/// [`mask_code_regions`] with indented code blocks masked too, for checklists: the note shows such
+/// a line as code, so ticking it would edit the sample. A nested list item is merely indented, not
+/// code, and stays.
+pub(crate) fn mask_code_regions_and_indented_code(text: &str) -> String {
+    mask_code_where(text, |_| true)
+}
+
+/// Mask inline code and the code blocks `masks_block` picks.
+fn mask_code_where(text: &str, masks_block: impl Fn(&CodeBlockKind) -> bool) -> String {
     let mut code_ranges: Vec<std::ops::Range<usize>> = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
-            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) | Event::Code(_) => {
-                code_ranges.push(range)
-            }
+            Event::Start(Tag::CodeBlock(block)) if masks_block(&block) => code_ranges.push(range),
+            Event::Code(_) => code_ranges.push(range),
             _ => {}
         }
     }
@@ -159,6 +170,25 @@ pub fn comment_byte_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
         .find_iter(text)
         .map(|span| span.range())
         .collect()
+}
+
+/// `text` with every `%%comment%%` span turned into spaces, byte for byte and keeping line breaks:
+/// what [`strip_comments`] leaves, at unchanged positions.
+pub(crate) fn blank_comments(text: &str) -> String {
+    let mut blanked = String::with_capacity(text.len());
+    let mut copied_up_to = 0;
+    for comment in comment_byte_ranges(text) {
+        blanked.push_str(&text[copied_up_to..comment.start]);
+        for character in text[comment.clone()].chars() {
+            match character {
+                '\n' | '\r' => blanked.push(character),
+                _ => blanked.extend(std::iter::repeat_n(' ', character.len_utf8())),
+            }
+        }
+        copied_up_to = comment.end;
+    }
+    blanked.push_str(&text[copied_up_to..]);
+    blanked
 }
 
 /// Parse the inside of a `||..||` span into its group / hidden / hint parts.

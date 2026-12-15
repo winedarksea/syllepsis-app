@@ -8,11 +8,12 @@ import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
 import { useToastStore } from '../../lib/toastStore';
 import type { FinishTaskWithFollowUpOutcome, NoteDto, NoteStatus } from '../../types';
+import { forgetAllAttemptsForTests } from './finishTaskAttempts';
 import { useFinishTaskFlow, type FinishTaskSubject } from './useFinishTaskFlow';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 vi.mock('../../lib/api', () => ({
-  api: { getNote: vi.fn(), finishTaskWithFollowUp: vi.fn() },
+  api: { getNote: vi.fn(), finishTaskWithFollowUp: vi.fn(), resolveNoteLink: vi.fn() },
 }));
 
 const TASK_BODY = '- [x] measure\n- [ ] buy rope\n- [/] tie knots\n';
@@ -22,10 +23,14 @@ const DIALOG_NAME = 'Finish “Hang the swing”?';
 const applyStatus = vi.fn<(noteId: string, status: NoteStatus | null) => void>();
 const onFinishedWithFollowUp = vi.fn<(outcome: FinishTaskWithFollowUpOutcome) => void>();
 let requestStatusChange: ReturnType<typeof useFinishTaskFlow>['requestStatusChange'];
+let requestFinishWithFollowUp: ReturnType<typeof useFinishTaskFlow>['requestFinishWithFollowUp'];
 
 function Harness() {
   const flow = useFinishTaskFlow({ applyStatus, onFinishedWithFollowUp });
-  useEffect(() => { requestStatusChange = flow.requestStatusChange; });
+  useEffect(() => {
+    requestStatusChange = flow.requestStatusChange;
+    requestFinishWithFollowUp = flow.requestFinishWithFollowUp;
+  });
   return <>{flow.finishTaskDialog}</>;
 }
 
@@ -43,12 +48,17 @@ async function openDialogFor(subject: FinishTaskSubject) {
   return screen.getByRole('dialog', { name: DIALOG_NAME });
 }
 
+const sentRequests = () => vi.mocked(api.finishTaskWithFollowUp).mock.calls.map(([request]) => request);
+
 beforeEach(() => {
+  vi.mocked(api.finishTaskWithFollowUp).mockReset();
+  vi.mocked(api.resolveNoteLink).mockReset().mockResolvedValue(null);
   vi.mocked(api.getNote).mockResolvedValue({ id: 'task-1', body: TASK_BODY, pin_locked: false } as NoteDto);
 });
 
 afterEach(() => {
   cleanup();
+  forgetAllAttemptsForTests();
   useStore.setState({ categories: [] });
   vi.clearAllMocks();
   useToastStore.getState().dismissAllToasts();
@@ -88,7 +98,7 @@ describe('useFinishTaskFlow', () => {
     expect(api.finishTaskWithFollowUp).not.toHaveBeenCalled();
   });
 
-  it('keeps the dialog open on failure and retries with the same follow-up id', async () => {
+  it('when nothing was saved, keeps the dialog with its choices open and retries with the same id', async () => {
     vi.mocked(api.finishTaskWithFollowUp)
       .mockRejectedValueOnce(new Error('disk full'))
       .mockResolvedValueOnce(outcome());
@@ -99,13 +109,15 @@ describe('useFinishTaskFlow', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await within(dialog).findByRole('alert');
-    expect(screen.getByRole('dialog', { name: DIALOG_NAME })).toBeTruthy();
+    expect(dialog.textContent).toContain('No follow-up was saved');
     expect(onFinishedWithFollowUp).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('checkbox', { name: 'buy rope' }).matches(':disabled')).toBe(false);
+    expect((within(dialog).getByRole('button', { name: 'Mark done without follow-up' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    const [firstRequest, retryRequest] = vi.mocked(api.finishTaskWithFollowUp).mock.calls.map(([request]) => request);
+    const [firstRequest, retryRequest] = sentRequests();
     expect(retryRequest.follow_up_ulid).toBe(firstRequest.follow_up_ulid);
     expect(firstRequest).toMatchObject({
       original_id: 'task-1',
@@ -115,20 +127,7 @@ describe('useFinishTaskFlow', () => {
       categories: ['garden'],
     });
     expect(onFinishedWithFollowUp).toHaveBeenCalledWith(outcome());
-    expect(useToastStore.getState().queuedToasts.at(-1)?.action?.label).toBe('Open follow-up');
-  });
-
-  it('freezes the choices after a failure, so a retry cannot drop edits a saved follow-up lacks', async () => {
-    vi.mocked(api.finishTaskWithFollowUp).mockRejectedValueOnce(new Error('the follow-up was saved, but…'));
-    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: TASK_BODY });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
-    await within(dialog).findByRole('alert');
-
-    // Disabled through its fieldset, which only `:disabled` reflects.
-    expect(within(dialog).getByRole('checkbox', { name: 'buy rope' }).matches(':disabled')).toBe(true);
-    expect((within(dialog).getByLabelText('Follow-up title') as HTMLInputElement).disabled).toBe(true);
-    expect((within(dialog).getByLabelText('New work (one item per line)') as HTMLTextAreaElement).disabled).toBe(true);
-    expect((within(dialog).getByRole('button', { name: 'Finish and create follow-up' }) as HTMLButtonElement).disabled).toBe(false);
+    await waitFor(() => expect(useToastStore.getState().queuedToasts.at(-1)?.action?.label).toBe('Open follow-up'));
   });
 
   it('Enter in the follow-up title does not finish the task', async () => {
@@ -150,10 +149,33 @@ describe('useFinishTaskFlow', () => {
     const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent ?? '';
     expect(preview).toContain('#garden');
     expect(preview).not.toContain('secret');
+    expect(preview).toContain('hidden categories');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await waitFor(() => expect(api.finishTaskWithFollowUp).toHaveBeenCalled());
     expect(vi.mocked(api.finishTaskWithFollowUp).mock.calls[0][0].categories).toEqual(['garden', 'secret']);
+  });
+
+  it('says so when only hidden categories apply, and when they hide the new follow-up', async () => {
+    useStore.setState({ categories: [{ name: 'secret', long_name: 'Secret', heading_level: 1, hidden_in_lists: true }] });
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
+    vi.mocked(api.getNote).mockResolvedValue({ ...outcome().follow_up, hidden_by_categories: ['secret'] });
+    const dialog = await openDialogFor({ ...SUBJECT, categories: ['secret'], bodyMarkdown: TASK_BODY });
+    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent ?? '';
+    expect(preview).toContain('Categories: this task’s hidden categories');
+    expect(preview).not.toContain('No categories');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(useToastStore.getState().queuedToasts.at(-1)?.message).toContain('hides it from lists'));
+    expect(useToastStore.getState().queuedToasts.at(-1)?.message).not.toContain('secret');
+  });
+
+  it('masks cloze answers and comments on screen but sends the items as written', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
+    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: '- [ ] buy ||blue|| rope %%cheap%%\n' });
+    expect(dialog.textContent).not.toMatch(/blue|cheap/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(sentRequests()[0].carried_items).toEqual(['buy ||blue|| rope %%cheap%%']));
   });
 
   it('treats a PIN-locked task as a plain Done even when it is unlocked', async () => {
@@ -176,5 +198,54 @@ describe('useFinishTaskFlow', () => {
     await act(async () => { await requestStatusChange(SUBJECT, 'done'); });
     expect(applyStatus).not.toHaveBeenCalled();
     expect(useToastStore.getState().queuedToasts.at(-1)?.kind).toBe('error');
+  });
+
+  it('summarizes one of two identical items carried, one left behind, and new work', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
+    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: '- [x] measure\n- [ ] sand\n- [ ] sand\n' });
+    fireEvent.click(within(dialog).getAllByRole('checkbox', { name: 'sand' })[0]);
+    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
+    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' });
+    expect(within(preview).getByText('This task: Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up')).toBeTruthy();
+    expect(within(preview).getByText('Follow-up: 1 copied + 1 new')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(api.finishTaskWithFollowUp).toHaveBeenCalledWith(
+      expect.objectContaining({ carried_items: ['sand'], new_items: ['oil the chain'] }),
+    ));
+  });
+
+  it('gives a fully checked task a follow-up with only new work, retrying with the same id', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce(outcome());
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, bodyMarkdown: '- [x] measure\n' }); });
+    const dialog = screen.getByRole('dialog', { name: DIALOG_NAME });
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    const finishButton = within(dialog).getByRole('button', { name: 'Finish and create follow-up' }) as HTMLButtonElement;
+    expect(finishButton.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
+    fireEvent.click(finishButton);
+    await within(dialog).findByRole('alert');
+    fireEvent.click(finishButton);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const [first, retry] = vi.mocked(api.finishTaskWithFollowUp).mock.calls.map(([request]) => request);
+    expect(first).toMatchObject({ carried_items: [], new_items: ['oil the chain'] });
+    expect(retry).toEqual(first);
+  });
+
+  it('an already done task is not offered "mark done" again', async () => {
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, alreadyDone: true, bodyMarkdown: TASK_BODY }); });
+    const dialog = screen.getByRole('dialog', { name: 'Add a follow-up to “Hang the swing”' });
+    expect(within(dialog).queryByRole('button', { name: /Mark done/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Create follow-up' })).toBeTruthy();
+  });
+
+  it('explains that a locked task cannot get a follow-up', async () => {
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, bodyMarkdown: null }); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(useToastStore.getState().queuedToasts.at(-1)?.message).toContain('locked');
   });
 });

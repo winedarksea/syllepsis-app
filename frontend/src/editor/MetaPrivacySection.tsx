@@ -6,6 +6,8 @@ import { api } from '../lib/api';
 import { humanize } from '../lib/utils';
 import { usePinLockStore } from '../lib/pinLock';
 import { useMergePreviewDraftStore } from '../views/duplicates/mergePreviewDraftStore';
+import { confirmLockDeletesQuestions } from '../views/open-questions/confirmLockDeletesQuestions';
+import { dropQuestionDraftsAboutNote } from '../views/open-questions/questionDrafts';
 import { SectionHead } from './MetaPanelParts';
 import type { NoteDto } from '../types';
 
@@ -49,6 +51,8 @@ export function MetaPrivacySection({
     setPinLockError(null);
     setPinLockBusy(true);
     try {
+      // Asked first, so the save below still covers whatever is in the editor when the lock happens.
+      if (!note.pin_locked && !(await confirmLockDeletesQuestions(note.id))) return;
       // Locking encrypts the stored body, so the editor's unsaved text must be on disk first.
       if (!(await saveBeforeLockChange())) {
         setPinLockError('Your unsaved changes could not be saved, so the PIN lock was not changed.');
@@ -59,8 +63,12 @@ export function MetaPrivacySection({
         if (!unlocked) return;
       }
       const updated = await api.setNotePinLocked(note.id, !note.pin_locked);
-      // A saved merge draft holds this note's plaintext; once locked it must not outlive the lock.
-      if (updated.pin_locked) useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes([note.id]);
+      // A saved merge draft or half-typed question holds this note's plaintext; once locked it must
+      // not outlive the lock.
+      if (updated.pin_locked) {
+        useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes([note.id]);
+        dropQuestionDraftsAboutNote(note.id);
+      }
       onPersistedChange(updated);
     } catch (error) {
       setPinLockError(String(error));

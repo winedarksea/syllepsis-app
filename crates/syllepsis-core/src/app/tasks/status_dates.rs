@@ -23,7 +23,7 @@ pub fn parse_client_local_date(today_date: &str) -> CoreResult<NaiveDate> {
 /// Set `new_status` and stamp the dates it implies: entering Active records `started`, entering
 /// Done or Cancelled records `completed`, and an existing date is kept (it is the earlier, real
 /// one). Leaving Done/Cancelled for an open status clears `completed` (see
-/// [`clear_completed_date_when_reopened`]).
+/// [`record_reopening_of_finished_task`]).
 pub fn apply_workflow_status_change(
     metadata: &mut Metadata,
     new_status: Option<NoteStatus>,
@@ -37,18 +37,20 @@ pub fn apply_workflow_status_change(
     if is_finished_task_status(new_status) && metadata.dates.completed.is_none() {
         metadata.dates.completed = Some(absolute_flex_date(today));
     }
-    clear_completed_date_when_reopened(previous_status, metadata);
+    record_reopening_of_finished_task(previous_status, metadata);
 }
 
 /// Reopening a finished task (Done/Cancelled to anything else, including no status) clears
 /// `completed`, so the completion log lists only work that is complete now. No completion
 /// history is kept (plan decision, 2026-12-12). Moving between Done and Cancelled keeps it.
-pub fn clear_completed_date_when_reopened(
+/// The latest handoff record stays (the follow-up exists) but is marked as reopened after.
+pub fn record_reopening_of_finished_task(
     previous_status: Option<NoteStatus>,
     metadata: &mut Metadata,
 ) {
     if is_finished_task_status(previous_status) && !is_finished_task_status(metadata.status) {
         metadata.dates.completed = None;
+        metadata.handoff.mark_latest_reopened();
     }
 }
 
@@ -96,7 +98,7 @@ mod tests {
         let mut metadata = Metadata::now();
         metadata.status = Some(NoteStatus::Open);
         metadata.dates.completed = Some(absolute_flex_date(day(2)));
-        clear_completed_date_when_reopened(Some(NoteStatus::Active), &mut metadata);
+        record_reopening_of_finished_task(Some(NoteStatus::Active), &mut metadata);
         assert!(metadata.dates.completed.is_some());
     }
 

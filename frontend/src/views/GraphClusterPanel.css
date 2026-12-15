@@ -4,6 +4,13 @@
   --gv-panel-inline-size: 320px;
   /* Phones: the panel takes at most this share of the height, so the map stays usable. */
   --gv-panel-phone-max-block-size: 42%;
+  --gv-panel-back-line-block-size: calc(var(--btn-height-sm) + 2 * var(--sp-1));
+}
+
+@media (pointer: coarse) {
+  :root {
+    --gv-panel-back-line-block-size: calc(var(--touch-target-min) + 2 * var(--sp-1));
+  }
 }
 
 .gv-body {
@@ -22,6 +29,8 @@
   flex: 0 0 var(--gv-panel-inline-size);
   min-height: 0;
   overflow-y: auto;
+  /* Rows scrolled into view stop below the back line. */
+  scroll-padding-block-start: var(--gv-panel-back-line-block-size);
   border-left: var(--stroke-hairline) solid var(--color-divider);
   background: var(--color-surface);
 }
@@ -50,6 +59,21 @@
   justify-content: space-between;
   gap: var(--sp-2);
   inline-size: 100%;
+}
+
+.gv-panel-back-line {
+  position: sticky;
+  inset-block-start: 0;
+  flex: none;
+  flex-wrap: nowrap;
+  box-sizing: border-box;
+  min-block-size: var(--gv-panel-back-line-block-size);
+  padding: var(--sp-1) var(--list-gutter);
+  background: var(--color-surface);
+}
+
+.gv-panel-header--under-back-line {
+  padding-block-start: var(--sp-1);
 }
 
 .gv-panel-hint {

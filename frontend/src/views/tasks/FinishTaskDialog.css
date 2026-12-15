@@ -66,6 +66,14 @@
   font-weight: 600;
 }
 
+.finish-task-dialog__preview-summary {
+  display: grid;
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 .finish-task-dialog__preview-items {
   margin: 0;
   padding-inline-start: var(--sp-5);

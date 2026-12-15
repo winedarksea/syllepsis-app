@@ -3,9 +3,11 @@
 // book a clean per-book slate; the note opens in Read mode afterwards. The editor is not mounted
 // while Search is shown, but its unmount flush may still be saving (or queued behind a slow save):
 // that save must land before api.openBook swaps the backend, or it would fail against the new book.
+// Queued checklist ticks (views/tasks/checklistTickQueue.ts) must land first for the same reason.
 // This is the same save-before-switch guarantee Workspace.handleSwitchBook gives.
 
 import { awaitAllPendingNoteSaves } from '../editor/serializedSave';
+import { awaitAllPendingChecklistTicks } from '../views/tasks/checklistTickQueue';
 import { openBookAtPathWithNotices } from './openBookAtPath';
 import { useStore } from './store';
 import { showErrorToast, showToast } from './toastStore';
@@ -26,6 +28,7 @@ export async function openNoteInOtherBook(target: OtherBookNoteTarget): Promise<
   if (otherBookOpenInFlight) return false;
   otherBookOpenInFlight = true;
   try {
+    await awaitAllPendingChecklistTicks();
     if (!(await awaitAllPendingNoteSaves())) {
       // The failed save's editor already kept the typed text for recovery in this book.
       showToast({ kind: 'error', message: `A note could not be saved, so ${target.bookName} was not opened` });

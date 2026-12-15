@@ -13,6 +13,7 @@ import { browserStorage } from './browserStorage';
 import {
   createTasksStoreSlice, tasksStateForNewlyOpenedBook, type TasksStoreSlice,
 } from '../views/tasks/tasksStoreSlice';
+import { DEFAULT_NOTE_OPENING_MODE } from './noteOpeningMode';
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
 import type { SearchPassageLanding } from './searchPassageLanding';
 import { readRememberedBookView } from './rememberedBookView';
@@ -26,8 +27,12 @@ export type View =
   | 'diagnostics' | 'duplicate_review' | 'worlds' | 'privacy' | 'packs' | 'text_import' | 'stats' | 'style_cards'
   | 'trash' | 'settings';
 
+/** Where the caret goes in a body that takes focus as it opens. */
+export type BodyCaretPosition = 'start' | 'end';
+
 export interface OpenEditorOptions {
-  focusBody?: boolean;
+  /** Put the caret there in the note's body once it has loaded (new notes). */
+  focusBody?: BodyCaretPosition;
   /** Previous/Next: replace the current note rather than add it to the reading trail. */
   keepReadingTrail?: boolean;
   /** Search "Open here": Read mode opens Find on this passage (editor/usePassageLanding). */
@@ -36,6 +41,7 @@ export interface OpenEditorOptions {
 
 export interface EditorFocusBodyRequest {
   noteId: string;
+  caretAt: BodyCaretPosition;
   token: number;
 }
 
@@ -86,6 +92,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
+    editingModeIsDefault: false,
     readingTrail: EMPTY_READING_TRAIL,
     activeWorld: null,
     categories: [] as CategoryListing[],
@@ -126,11 +133,12 @@ interface AppStore extends TasksStoreSlice {
   // Note open in the editor
   editingNoteId: string | null;
   editingMode: NoteScreenMode;
+  /** The opener named no mode: an imported excerpt then opens in Read (lib/noteOpeningMode). */
+  editingModeIsDefault: boolean;
   /** Where Back goes: the list the editor was opened from, then notes followed from it (lib/readingTrail). */
   readingTrail: ReadingTrail;
-  /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
   openEditor: (id: string, mode?: NoteScreenMode, options?: OpenEditorOptions) => void;
-  /** Pending body-focus request from `openEditor(..., { focusBody: true })`; the editor clears it
+  /** Pending body-focus request from `openEditor(..., { focusBody })`; the editor clears it
    * with `consumeEditorFocusBodyRequest` once handled. `token` differs per request. */
   editorFocusBodyRequest: EditorFocusBodyRequest | null;
   consumeEditorFocusBodyRequest: (token: number) => void;
@@ -293,16 +301,18 @@ export const useStore = create<AppStore>((set) => ({
 
   editingNoteId: null,
   editingMode: 'read',
+  editingModeIsDefault: false,
   readingTrail: EMPTY_READING_TRAIL,
-  openEditor: (id, mode = 'edit', options) =>
+  openEditor: (id, mode, options) =>
     set((state) => ({
       editingNoteId: id,
       editorFocusBodyRequest: options?.focusBody
-        ? { noteId: id, token: nextEditorFocusBodyRequestToken++ }
+        ? { noteId: id, caretAt: options.focusBody, token: nextEditorFocusBodyRequestToken++ }
         : null,
       editorPassageLandingRequest: options?.passageLanding ? { noteId: id, landing: options.passageLanding } : null,
       commentaryFocusId: null,
-      editingMode: mode,
+      editingMode: mode ?? DEFAULT_NOTE_OPENING_MODE,
+      editingModeIsDefault: mode === undefined,
       readingTrail: trailAfterOpeningNote(state, id, options?.keepReadingTrail),
       view: 'editor',
     })),
@@ -317,6 +327,7 @@ export const useStore = create<AppStore>((set) => ({
       editorFocusBodyRequest: null,
       commentaryFocusId: commentaryId,
       editingMode: 'read',
+      editingModeIsDefault: false,
       readingTrail: trailAfterOpeningNote(state, noteId),
       view: 'editor',
     })),
@@ -329,6 +340,7 @@ export const useStore = create<AppStore>((set) => ({
         editorFocusBodyRequest: null,
         commentaryFocusId: null,
         editingMode: reopened?.mode ?? 'read',
+        editingModeIsDefault: false,
         readingTrail: trail,
         view: destination.kind === 'view' ? destination.view : 'editor',
       };

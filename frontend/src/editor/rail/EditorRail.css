@@ -130,7 +130,26 @@
 
 .editor-rail-outline-item {
   --editor-rail-outline-indent-step: var(--sp-3);
+  display: flex;
+  align-items: flex-start;
   padding-inline-start: calc(var(--editor-rail-outline-indent, 0) * var(--editor-rail-outline-indent-step));
+}
+
+.editor-rail-outline-item > .editor-rail-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-rail-outline-menu-trigger {
+  color: var(--color-text-tertiary);
+}
+
+/* With a mouse the menu button waits for its row, so the outline still reads as a list of
+   headings. Opacity, not display: it stays in the Tab order and the row never reflows. */
+@media (hover: hover) and (pointer: fine) {
+  .editor-rail-outline-item:not(:hover, :focus-within) .editor-rail-outline-menu-trigger {
+    opacity: 0;
+  }
 }
 
 .editor-rail-row {
@@ -146,6 +165,16 @@
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.editor-rail-collectable {
+  display: flex;
+  align-items: flex-start;
+}
+
+.editor-rail > .collected-notes-button {
+  align-self: flex-end;
+  margin-block-end: var(--sp-2);
 }
 
 .editor-rail-row:hover:not(:disabled) {

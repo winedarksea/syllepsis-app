@@ -1,9 +1,11 @@
 // The list layout: one group per status in workflow order, each row a `.list-row` whose body opens
-// the note and whose status control sits beside it. Archived stays folded until asked for.
+// the note; its checklist count and status control sit beside it, its handoff lines under it. Archived stays folded until asked for.
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import type { NoteStatus, TaskEntry } from '../../types';
+import { TaskChecklistButton } from './TaskChecklistButton';
+import { TaskHandoffLines } from './TaskHandoffLines';
 import { TaskMetaLine } from './TaskMetaLine';
 import { TaskStatusMenu } from './TaskStatusMenu';
 import { taskDisplayTitle, type TaskListGroup, type TaskListGroupId } from './taskModel';
@@ -18,11 +20,16 @@ interface TaskListProps {
   busyTaskId: string | null;
   onOpenTask: (taskId: string) => void;
   onStatusChange: (taskId: string, status: NoteStatus | null) => void;
+  onFinishWithFollowUp: (taskId: string) => void;
+  onOpenChecklist: (taskId: string) => void;
+  /** Opens the other side of `taskId`'s handoff. */
+  onOpenLinkedNote: (taskId: string, linkedNoteId: string) => void;
   attachPane: (paneId: string) => (element: HTMLElement | null) => void;
 }
 
 export function TaskList({
-  groups, today, hiddenCategoryNames, busyTaskId, onOpenTask, onStatusChange, attachPane,
+  groups, today, hiddenCategoryNames, busyTaskId, onOpenTask, onStatusChange,
+  onFinishWithFollowUp, onOpenChecklist, onOpenLinkedNote, attachPane,
 }: TaskListProps) {
   const [openedFoldedGroups, setOpenedFoldedGroups] = useState<ReadonlySet<TaskListGroupId>>(new Set());
   const toggleGroup = (groupId: TaskListGroupId) => setOpenedFoldedGroups((current) => {
@@ -38,10 +45,21 @@ export function TaskList({
         <span className="list-row__title">{taskDisplayTitle(task)}</span>
         <TaskMetaLine task={task} today={today} hiddenCategoryNames={hiddenCategoryNames} />
       </button>
-      <TaskStatusMenu
-        task={task}
-        busy={busyTaskId === task.id}
-        onStatusChange={(status) => onStatusChange(task.id, status)}
+      <div className="task-row__controls">
+        <TaskChecklistButton task={task} onOpenChecklist={() => onOpenChecklist(task.id)} />
+        <TaskStatusMenu
+          task={task}
+          busy={busyTaskId === task.id}
+          onStatusChange={(status) => onStatusChange(task.id, status)}
+          onFinishWithFollowUp={() => onFinishWithFollowUp(task.id)}
+        />
+      </div>
+      <TaskHandoffLines
+        taskTitle={taskDisplayTitle(task)}
+        status={task.status}
+        handoff={task.handoff}
+        continues={task.continues}
+        onOpenNote={(linkedNoteId) => onOpenLinkedNote(task.id, linkedNoteId)}
       />
     </li>
   );

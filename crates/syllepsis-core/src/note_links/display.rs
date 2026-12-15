@@ -154,6 +154,7 @@ fn edit_for_closed_note_link(markdown: &str, closed: OpenNoteLink) -> Option<Sou
     let inner_source = closed
         .children_range
         .clone()
+        .map(|children| with_leading_escape(markdown, children))
         .and_then(|children| markdown.get(children))
         .unwrap_or("");
     let replacement = match (&closed.target, closed.link_type) {
@@ -171,6 +172,13 @@ fn edit_for_closed_note_link(markdown: &str, closed: OpenNoteLink) -> Option<Sou
         range: closed.whole_link_range,
         replacement,
     })
+}
+
+/// The parser's range for an escaped character starts after its backslash. Dropping the backslash
+/// would turn literal text (a title's backtick or bracket) back into markup once the link is gone.
+fn with_leading_escape(markdown: &str, children: Range<usize>) -> Range<usize> {
+    let starts_escaped = markdown[..children.start].ends_with('\\');
+    children.start - usize::from(starts_escaped)..children.end
 }
 
 /// The link shown for a resolved reference. The label is escaped as literal text: a title is

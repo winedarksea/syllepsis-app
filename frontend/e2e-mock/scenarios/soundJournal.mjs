@@ -56,7 +56,7 @@ export default {
       const rowText = await rows.first().innerText();
       check('search: snippet shows the phrase', rowText.toLowerCase().includes(MOUNTING_ANGLE_PHRASE), rowText);
       check('search: row counts its passages', rowText.includes(`${TRIALS_MENTIONING_MOUNTING_ANGLE.length} passages`), rowText);
-      check('search: no relevance percentage on rows', !/\d%/.test(rowText), rowText);
+      check('search: the row shows its relevance percentage', /\d%/.test(rowText), rowText);
     });
 
     await step('open-journal', async () => {

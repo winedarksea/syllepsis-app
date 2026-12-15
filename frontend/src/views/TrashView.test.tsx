@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TrashView } from './TrashView';
 import { useStore } from '../lib/store';
+import { keepQuestionDraft, newQuestionDraftKey, readQuestionDraft } from './open-questions/questionDrafts';
 import type { PendingDeletion, PolicyOverview } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -74,6 +75,18 @@ afterEach(() => {
 });
 
 describe('TrashView', () => {
+  it('drops question drafts about the notes it deletes for good, and only those', async () => {
+    const aboutPurged = newQuestionDraftKey('n1', 'kept');
+    const aboutOthers = newQuestionDraftKey('kept', 'other');
+    keepQuestionDraft(aboutPurged, 'Quotes n1', ['n1', 'kept']);
+    keepQuestionDraft(aboutOthers, 'Quotes others', ['kept', 'other']);
+    render(<TrashView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete immediately' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(readQuestionDraft(aboutPurged)).toBeNull());
+    expect(readQuestionDraft(aboutOthers)).toBe('Quotes others');
+  });
+
   it('restores a pending-deletion note via restoreNote', async () => {
     render(<TrashView />);
 

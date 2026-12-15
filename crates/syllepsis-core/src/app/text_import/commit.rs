@@ -51,6 +51,13 @@ pub struct TextImportCommitRequest {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub origin: Option<TextImportOriginRequest>,
+    /// "Keep as reference": every note is saved with `lifecycle.reference_only`, outside the book
+    /// and its placement queue. Needs [`TextImportPlacement::Unsorted`], since a placed note is by
+    /// definition not reference-only. Independent of `origin`: source says who wrote the text,
+    /// this says where it belongs. A retry of a partial commit must send it again.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub keep_as_reference: bool,
 }
 
 /// Outcome of a commit that passed validation.
@@ -167,6 +174,12 @@ fn plan_text_import_commit(
             "text import has no preview items to commit".to_string(),
         ));
     }
+    if request.keep_as_reference && request.placement != TextImportPlacement::Unsorted {
+        return Err(CoreError::InvalidBook(
+            "imported notes cannot be both placed in the book and kept as reference; choose one"
+                .to_string(),
+        ));
+    }
     let after_note_id = match &request.placement {
         TextImportPlacement::AfterNote { note_id } => Some(NoteId::parse(note_id)?),
         _ => None,
@@ -224,7 +237,12 @@ fn plan_text_import_commit(
                 })?;
         }
 
-        note.prior = if let Some(previous) = previous_note_id.clone() {
+        // A reference note gets no prior, not even one after the previous import: any prior counts
+        // as a place in the book (`Note::is_sorted`).
+        note.metadata.lifecycle.reference_only = request.keep_as_reference;
+        note.prior = if request.keep_as_reference {
+            None
+        } else if let Some(previous) = previous_note_id.clone() {
             // An item explicitly marked as a category start (outline sections) begins its own
             // chain instead of following the previous imported note.
             if let Some(category) = intended_category_start(item) {

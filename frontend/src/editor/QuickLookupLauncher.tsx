@@ -1,15 +1,19 @@
-// Owns one open note lookup while writing: the caret captured when it opened, the query (kept
-// across a peek), and the three ways out: insert a link at that caret, peek and come back, or
-// return to the caret untouched. Hosts open it through `openQuickLookup`; the ⌘K binding lives
-// with each host (Edit and Source mode capture the caret differently).
+// Owns one open note lookup while writing: the caret captured when it opened, the query and the
+// chosen note or passage (both kept across a peek), and the three ways out: insert a link at that
+// caret, peek and come back, or return to the caret untouched. Hosts open it through
+// `openQuickLookup`; the ⌘K binding lives with each host (Edit and Source mode capture the caret
+// differently).
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { NotePeek } from '../components/NotePeek';
+import { noteTitleOrFirstLineLabel } from '../lib/noteLinkText';
+import { searchPassageLanding } from '../lib/searchPassageLanding';
 import { showToast } from '../lib/toastStore';
-import type { SearchHit } from '../types';
-import { noteLinkText, noteTitleOrFirstLineLabel, type NoteLabelParts } from '../lib/noteLinkText';
-import type { NoteLinkInsertionTarget } from './noteLinkInsertion';
-import { InsertCitationButton } from './InsertCitationButton';
+import { usePassageLinkTarget } from '../lib/usePassageLinkTarget';
+import type { NoteLinkInsertionTarget, NoteLinkToInsert } from './noteLinkInsertion';
+import { PeekInsertLinkButtons } from './PeekInsertLinkButtons';
+import { linkToHit, searchHitLabelParts } from './quickLookupLinks';
+import { quickLookupOptions, type QuickLookupOption } from './quickLookupOptions';
 import { QuickLookupOverlay } from './QuickLookupOverlay';
 import { useQuickLookupResults } from './useQuickLookupResults';
 
@@ -18,16 +22,6 @@ export const CARET_GONE_NOTICE = 'The place you were writing changed, so no link
 
 interface OpenLookup {
   insertionTarget: NoteLinkInsertionTarget | null;
-}
-
-interface PeekedHit {
-  noteId: string;
-  /** Label parts from the hit, for the link text (noteLinkText). */
-  labelParts: NoteLabelParts;
-}
-
-function searchHitLabelParts(hit: SearchHit): NoteLabelParts {
-  return { title: hit.title, firstLine: hit.first_line, summary: hit.summary };
 }
 
 export interface QuickLookupLauncher {
@@ -41,14 +35,27 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
   const [openLookup, setOpenLookup] = useState<OpenLookup | null>(null);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const [peekedHit, setPeekedHit] = useState<PeekedHit | null>(null);
-  const results = useQuickLookupResults(openLookup ? query : '', currentNoteId);
+  const [peekedOption, setPeekedOption] = useState<QuickLookupOption | null>(null);
+  const { results, searchByMeaning } = useQuickLookupResults(openLookup ? query : '', currentNoteId);
+  const options = useMemo(() => (results.status === 'done' ? quickLookupOptions(results.hits) : []), [results]);
+
+  // Checked as soon as a passage is highlighted, so the insert button names the link's real
+  // destination before it is pressed.
+  const highlightedOption: QuickLookupOption | null = options[highlightedIndex] ?? null;
+  const { target: highlightedPassageTarget, isConfirmed, confirmTarget } = usePassageLinkTarget(
+    highlightedOption?.hit.note_id ?? null, highlightedOption?.passage ?? null,
+  );
+  useEffect(() => { void confirmTarget(); }, [confirmTarget]);
+
+  // Bumped whenever the writer moves on, so an insert still waiting for its check is dropped.
+  const insertAttempt = useRef(0);
 
   const openQuickLookup = useCallback((insertionTarget: NoteLinkInsertionTarget | null) => {
+    insertAttempt.current += 1;
     setOpenLookup({ insertionTarget });
     setQuery('');
     setHighlightedIndex(0);
-    setPeekedHit(null);
+    setPeekedOption(null);
   }, []);
 
   // What to do at the caret once the lookup has closed: run after the dialog's unmount, whose
@@ -62,8 +69,9 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
   }, [pendingCaretAction]);
 
   const closeThen = (caretAction: (() => void) | null) => {
+    insertAttempt.current += 1;
     setOpenLookup(null);
-    setPeekedHit(null);
+    setPeekedOption(null);
     if (caretAction) setPendingCaretAction({ run: caretAction });
   };
 
@@ -72,55 +80,73 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
     closeThen(target ? () => target.restoreCaret() : null);
   };
 
-  const insertLink = (noteId: string, linkText: string) => {
+  const insertLink = (link: NoteLinkToInsert) => {
     const target = openLookup?.insertionTarget;
     if (!target) return;
     closeThen(() => {
-      if (!target.insertNoteLink({ linkText, noteId })) showToast({ kind: 'error', message: CARET_GONE_NOTICE });
+      if (!target.insertNoteLink(link)) showToast({ kind: 'error', message: CARET_GONE_NOTICE });
     });
+  };
+
+  const insertLinkToHighlightedOption = async () => {
+    if (!highlightedOption) return;
+    const { hit, passage } = highlightedOption;
+    if (!passage || isConfirmed) {
+      insertLink(linkToHit(hit, highlightedPassageTarget));
+      return;
+    }
+    insertAttempt.current += 1;
+    const attempt = insertAttempt.current;
+    const confirmedTarget = await confirmTarget();
+    // A section that turned out not to be linkable is not swapped for a note link behind the
+    // writer's back: the lookup stays open and its button now says "Insert note link".
+    if (attempt !== insertAttempt.current || confirmedTarget?.kind !== 'section') return;
+    insertLink(linkToHit(hit, confirmedTarget));
   };
 
   const canInsertLink = openLookup?.insertionTarget != null;
   let quickLookupElement: ReactElement | null = null;
-  if (openLookup && peekedHit) {
+  if (openLookup && peekedOption) {
+    const { hit, passage } = peekedOption;
     quickLookupElement = (
       <NotePeek
-        noteId={peekedHit.noteId}
-        fallbackTitle={noteTitleOrFirstLineLabel(peekedHit.labelParts)}
-        onClose={() => setPeekedHit(null)}
-        extraActions={(loadedNote) => canInsertLink && (<>
-          <InsertCitationButton
-            loadedNote={loadedNote}
-            onInsertCitation={(citationText) => insertLink(peekedHit.noteId, citationText)}
-          />
-          {/* Waits for the note: the loaded note says whether it is PIN-locked, which the link's
-              text must not reveal. */}
-          <button
-            type="button"
-            className="btn"
-            disabled={!loadedNote}
-            onClick={() => loadedNote && insertLink(
-              peekedHit.noteId,
-              noteLinkText({ ...peekedHit.labelParts, pinLocked: loadedNote.pin_locked }),
-            )}
-          >
-            Insert link
-          </button>
-        </>)}
+        noteId={hit.note_id}
+        fallbackTitle={noteTitleOrFirstLineLabel(searchHitLabelParts(hit))}
+        passageLanding={passage ? searchPassageLanding(query, passage) : null}
+        tableMatchQuery={query}
+        onClose={() => setPeekedOption(null)}
+        extraActions={(loadedNote) => canInsertLink && (
+          <PeekInsertLinkButtons option={peekedOption} loadedNote={loadedNote} onInsertLink={insertLink} />
+        )}
       />
     );
   } else if (openLookup) {
     quickLookupElement = (
       <QuickLookupOverlay
         query={query}
-        onQueryChange={(nextQuery) => { setQuery(nextQuery); setHighlightedIndex(0); }}
+        onQueryChange={(nextQuery) => {
+          insertAttempt.current += 1;
+          setQuery(nextQuery);
+          setHighlightedIndex(0);
+        }}
         results={results}
+        options={options}
         highlightedIndex={highlightedIndex}
-        onHighlightedIndexChange={setHighlightedIndex}
-        onPeek={(hit: SearchHit) => setPeekedHit({ noteId: hit.note_id, labelParts: searchHitLabelParts(hit) })}
-        // The search index never holds a PIN-locked note, so a hit is never one to label neutrally.
-        onInsertLink={(hit: SearchHit) => insertLink(hit.note_id, noteLinkText(searchHitLabelParts(hit)))}
+        onHighlightedIndexChange={(index) => {
+          insertAttempt.current += 1;
+          setHighlightedIndex(index);
+        }}
+        highlightedPassageTarget={highlightedPassageTarget}
+        onPeek={(option) => {
+          insertAttempt.current += 1;
+          setPeekedOption(option);
+        }}
+        onInsertLink={() => { void insertLinkToHighlightedOption(); }}
         canInsertLink={canInsertLink}
+        onSearchByMeaning={() => {
+          setHighlightedIndex(0);
+          searchByMeaning();
+        }}
         onClose={closeAndReturnToCaret}
       />
     );

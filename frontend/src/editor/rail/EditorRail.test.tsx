@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_READING_TRAIL } from '../../lib/readingTrail';
 import { useStore } from '../../lib/store';
@@ -7,6 +7,8 @@ import type { NoteBacklink, NoteDto, RelatedNote } from '../../types';
 import { unlockedNote } from '../editorTestFixtures';
 import { EditorRail, type EditorRailCommentary } from './EditorRail';
 import { LOCKED_NOTE_RAIL_NOTICE } from './editorRailConfig';
+
+type EditorRailProps = ComponentProps<typeof EditorRail>;
 
 const ULID_LINKED = '01jh5k3q2x9y8w7v6t5s4r3q2p';
 const LINKED_NOTE_ID = `note-method-${ULID_LINKED}`;
@@ -34,16 +36,18 @@ function commentaryProps(overrides: Partial<EditorRailCommentary> = {}): EditorR
   return {
     open: false, count: 0, focusId: null, onOpen: vi.fn(), onClose: vi.fn(), onApplied: vi.fn(),
     prepareForApply: async () => null, onCountChange: vi.fn(), unlockDelayHours: 24,
-    saveEditorTextFirst: async () => true,
+    textForFactCheck: null, saveEditorTextFirst: async () => true,
     ...overrides,
   };
 }
 
-function renderRail({ docked = true, commentary = commentaryProps(), editorContainer = createRef<HTMLElement>() } = {}) {
+const noHeadingMenuItems = () => [];
+
+function renderRail({ docked = true, headingMenuItems = noHeadingMenuItems as EditorRailProps['headingMenuItems'], commentary = commentaryProps(), editorContainer = createRef<HTMLElement>() } = {}) {
   return render(
     <EditorRail
       docked={docked} note={JOURNAL} mode="read" bodyMarkdown={JOURNAL.body} currentBody={JOURNAL.body}
-      editorContainerRef={editorContainer} commentary={commentary}
+      editorContainerRef={editorContainer} headingMenuItems={headingMenuItems} commentary={commentary}
     />,
   );
 }
@@ -92,7 +96,7 @@ describe('EditorRail', () => {
     const railElement = (docked: boolean) => (
       <EditorRail
         docked={docked} note={JOURNAL} mode="read" bodyMarkdown={JOURNAL.body} currentBody={JOURNAL.body}
-        editorContainerRef={createRef<HTMLElement>()} commentary={commentaryProps()}
+        editorContainerRef={createRef<HTMLElement>()} headingMenuItems={noHeadingMenuItems} commentary={commentaryProps()}
       />
     );
     const { rerender } = render(railElement(true));
@@ -110,7 +114,7 @@ describe('EditorRail', () => {
     render(
       <EditorRail
         docked note={JOURNAL} mode="read" bodyMarkdown={null} currentBody=""
-        editorContainerRef={createRef<HTMLElement>()} commentary={commentaryProps()}
+        editorContainerRef={createRef<HTMLElement>()} headingMenuItems={noHeadingMenuItems} commentary={commentaryProps()}
       />,
     );
     expect(screen.getAllByText(LOCKED_NOTE_RAIL_NOTICE)).toHaveLength(2);
@@ -136,6 +140,16 @@ describe('EditorRail', () => {
     renderRail({ editorContainer });
     fireEvent.click(screen.getByRole('button', { name: 'Trial 17' }));
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  });
+
+  it('gives each outline heading a menu for that heading, by position', () => {
+    const splitBefore = vi.fn();
+    renderRail({
+      headingMenuItems: (heading) => [{ key: 'split', label: 'Split before this heading…', onSelect: () => splitBefore(heading) }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Trial 17' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Split before this heading…' }));
+    expect(splitBefore).toHaveBeenCalledExactlyOnceWith({ headingIndex: 1, outlinedBody: JOURNAL.body });
   });
 
   it('docks open commentary in the rail and offers a fact-check when there is none', async () => {

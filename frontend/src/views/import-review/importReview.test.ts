@@ -13,11 +13,11 @@ const BATCH_ID = '01jf3k6w0000000000000000aa';
 const identityLabel = (name: string) => name;
 
 describe('import review progress', () => {
-  it('reads "n of m reviewed" and names only the parts that need attention', () => {
+  it('reads "n of m sorted" and names only the parts that need attention', () => {
     const batch = importBatchSummary({
       id: BATCH_ID, total_count: 23, reviewed_count: 8, uncategorized_count: 3, possible_repeat_note_ids: ['a'],
     });
-    expect(importReviewProgressText(batch)).toBe('8 of 23 reviewed');
+    expect(importReviewProgressText(batch)).toBe('8 of 23 sorted');
     expect(importReviewAttentionParts(batch)).toEqual(['3 uncategorized', '1 possible repeat']);
     expect(importReviewAttentionParts(importBatchSummary({ id: BATCH_ID }))).toEqual([]);
   });
@@ -80,9 +80,9 @@ describe('import preview section index', () => {
 
 describe('import batch origin', () => {
   it('starts a batch labelled by the picked file, and a retry reuses the saved batch', () => {
-    expect(importBatchOriginFor({ importBatchId: null, sourceFileName: 'trials.md' }))
+    expect(importBatchOriginFor({ importBatchId: null, importBatchLabel: 'left from a failed attempt', sourceFileName: 'trials.md' }))
       .toEqual({ import_batch_label: 'trials.md' });
-    expect(importBatchOriginFor({ importBatchId: BATCH_ID, sourceFileName: null }))
+    expect(importBatchOriginFor({ importBatchId: BATCH_ID, importBatchLabel: null, sourceFileName: null }))
       .toEqual({ import_batch_id: BATCH_ID, import_batch_label: PASTED_TEXT_IMPORT_LABEL });
   });
 });

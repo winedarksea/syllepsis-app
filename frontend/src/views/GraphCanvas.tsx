@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { useThemeStyle } from '../components/useThemeIcons';
 import type {
-  GraphAnalysisResult, GraphSemanticEdge,
+  GraphAnalysisResult, GraphPriorEdge, GraphSemanticEdge,
 } from '../types';
 import {
   GRAPH_HEIGHT, GRAPH_WIDTH, graphNodePoint, paddedHullPath, zoomCameraAtPoint,
@@ -15,6 +15,7 @@ import {
   clientDeltaToSvgUser, clientPointToSvgUser, midpointOf, WHEEL_ZOOM_SENSITIVITY, type SvgViewBox,
 } from './graphPointerMath';
 import { GraphCanvasTools } from './GraphCanvasTools';
+import { GraphEdges } from './graph/GraphEdges';
 import { GraphLabelText } from './graph/GraphLabelText';
 import { groupNodesByCluster } from './graph/graphSelection';
 import { GRAPH_LABEL_CALIBRATION_TEXT, useGraphLabelMetrics, type GraphLabelProbes } from './graph/graphLabelMeasure';
@@ -31,13 +32,11 @@ import { boundsOfPoints, fitCameraToGraphBounds } from './graph/graphViewport';
 import { INITIAL_GRAPH_CAMERA } from './graph/graphViewMemory';
 import './GraphCanvas.css';
 
-const WEAVE_LIMIT = 140;
 const ZOOM_BUTTON_FACTOR = 1.3;
 /** Screen px around the fitted notes and regions: room for the start of the outermost titles. */
 const GRAPH_FIT_MARGIN_PX = 16;
-/** Similarity edges stay quiet: the clusters and titles carry the map, edges hint at texture. */
-const SEMANTIC_EDGE_BASE_OPACITY = 0.1;
-const SEMANTIC_EDGE_SIMILARITY_OPACITY = 0.32;
+
+const NO_PRIOR_EDGES: GraphPriorEdge[] = [];
 
 export interface GraphCanvasSelection {
   nodeId: string | null;
@@ -315,41 +314,14 @@ export function GraphCanvas({
           })}
         </g>
 
-        <g className="gv-semantic-edges">
-          {semanticEdges.map((edge) => {
-            const source = pointsById.get(edge.source);
-            const target = pointsById.get(edge.target);
-            if (!source || !target) return null;
-            return (
-              <line
-                key={`${edge.source}:${edge.target}`}
-                x1={source.x}
-                y1={source.y}
-                x2={target.x}
-                y2={target.y}
-                style={{ opacity: SEMANTIC_EDGE_BASE_OPACITY + edge.similarity * SEMANTIC_EDGE_SIMILARITY_OPACITY }}
-              />
-            );
-          })}
-        </g>
-
-        {showPriorRelationships && (
-          <g className="gv-prior-edges">
-            {result.prior_edges.map((edge) => {
-              const source = pointsById.get(edge.source);
-              const target = pointsById.get(edge.target);
-              if (!source || !target) return null;
-              const showCasing = themeStyle.graphEdge === 'weave'
-                && result.prior_edges.length <= WEAVE_LIMIT;
-              return (
-                <g key={`${edge.source}:${edge.target}`}>
-                  {showCasing && <line x1={source.x} y1={source.y} x2={target.x} y2={target.y} className="gv-edge-casing" />}
-                  <line x1={source.x} y1={source.y} x2={target.x} y2={target.y} className="gv-prior-edge" />
-                </g>
-              );
-            })}
-          </g>
-        )}
+        <GraphEdges
+          semanticEdges={semanticEdges}
+          priorEdges={showPriorRelationships ? result.prior_edges : NO_PRIOR_EDGES}
+          pointsById={pointsById}
+          selectedNodeId={selection.nodeId}
+          selectedClusterMemberIds={selection.clusterMemberIds}
+          woven={themeStyle.graphEdge === 'weave'}
+        />
 
         <g className="gv-cluster-labels">
           {result.clusters.map((cluster) => {

@@ -9,6 +9,7 @@ import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { formatListDate } from '../lib/formatDate';
 import { useMergePreviewDraftStore } from './duplicates/mergePreviewDraftStore';
+import { dropQuestionDraftsAboutNote } from './open-questions/questionDrafts';
 import type { PendingDeletion, TrashPurgeOutcome } from '../types';
 import './TrashView.css';
 
@@ -45,9 +46,10 @@ function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
   return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}${unreadableNotice}${delayRejectedNotice}`;
 }
 
-/** Purged notes are gone for good: drop any saved merge draft holding their text. */
+/** Purged notes are gone for good: drop saved merge drafts and question drafts holding their text. */
 function noticeAfterPurge(verb: string, outcome: TrashPurgeOutcome): string {
   useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes(outcome.purged);
+  outcome.purged.forEach(dropQuestionDraftsAboutNote);
   return purgeNotice(verb, outcome);
 }
 
@@ -117,7 +119,7 @@ export function TrashView() {
             <button className="btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
           </span>
         ) : (
-          <button className="btn btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
+          <button className="btn btn--danger tv-delete-all" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
             Delete immediately
           </button>
         )}

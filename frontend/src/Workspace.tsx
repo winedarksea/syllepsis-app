@@ -11,6 +11,7 @@ import { UnsortedQueue } from './views/UnsortedQueue';
 import { CategoryView } from './views/CategoryView';
 import { SearchView } from './views/SearchView';
 import { GraphView } from './views/GraphView';
+import { awaitAllPendingChecklistTicks } from './views/tasks/checklistTickQueue';
 import { TasksView } from './views/tasks/TasksView';
 import { WorldView } from './views/WorldView';
 import { PrivacyView } from './views/PrivacyView';
@@ -27,6 +28,7 @@ import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
 import { MassDeletionDialog } from './components/MassDeletionDialog';
+import { CollectedNotesPanelHost } from './collected/CollectedNotesPanel';
 import { PlaceInBookDialogHost } from './placement/PlaceInBookDialogHost';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
@@ -76,7 +78,7 @@ function readDesktopSidebarShell(): boolean {
 }
 
 export function Workspace() {
-  const { view, editingNoteId, editingMode, setPluginRenderLanguages, setPluginsLoaded } = useStore();
+  const { view, editingNoteId, editingMode, editingModeIsDefault, setPluginRenderLanguages, setPluginsLoaded } = useStore();
   const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
   const setMobileSidebarOpen = useStore((s) => s.setSidebarOpen);
   const desktopSidebarCollapsed = useStore((s) => s.desktopSidebarCollapsed);
@@ -230,23 +232,27 @@ export function Workspace() {
 
   const handleSwitchBook = useCallback(async () => {
     if (switchInProgress.current) return;
-    const { book, view, editingNoteId, closeBook } = useStore.getState();
-    if (view === 'editor' && editingNoteId) {
-      const editor = editorBookSwitch.current;
-      if (!editor) return;
-      switchInProgress.current = true;
-      setSwitchingBook(true);
-      try {
+    const { book, closeBook } = useStore.getState();
+    switchInProgress.current = true;
+    setSwitchingBook(true);
+    try {
+      // A checklist sheet just closed may still be saving its ticks into this book. First, because
+      // the writer can open a note while this waits, and that note then needs the save below.
+      await awaitAllPendingChecklistTicks();
+      const { view, editingNoteId } = useStore.getState();
+      if (view === 'editor' && editingNoteId) {
+        const editor = editorBookSwitch.current;
+        if (!editor) return;
         const saved = await editor.saveBeforeSwitch();
         if (editorBookSwitch.current !== editor) return;
         if (!saved) {
           setMobileSidebarOpen(false);
           return;
         }
-      } finally {
-        switchInProgress.current = false;
-        setSwitchingBook(false);
       }
+    } finally {
+      switchInProgress.current = false;
+      setSwitchingBook(false);
     }
     if (useStore.getState().book !== book) return;
     setMobileSidebarOpen(false);
@@ -261,6 +267,7 @@ export function Workspace() {
       <UnlockPinModal />
       <MassDeletionDialog />
       <PlaceInBookDialogHost />
+      <CollectedNotesPanelHost />
       <Sidebar
         onNewNote={createNewNoteOfType}
         onImportImage={importImageAsNewNote}
@@ -306,7 +313,10 @@ export function Workspace() {
         <WorkspaceNoticeBanner />
         <CloudReconnectNoticeBanner />
         {view === 'editor' && editingNoteId ? (
-          <Editor noteId={editingNoteId} initialMode={editingMode} bookSwitchRef={editorBookSwitch} />
+          <Editor
+            noteId={editingNoteId} initialMode={editingMode} initialModeIsDefault={editingModeIsDefault}
+            bookSwitchRef={editorBookSwitch}
+          />
         ) : view === 'book' ? (
           <BookView key={externalChangeRevision} />
         ) : view === 'category' ? (

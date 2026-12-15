@@ -106,6 +106,25 @@ mod tests {
     }
 
     #[test]
+    fn a_written_link_counts_when_its_title_and_the_text_after_it_hold_backticks() {
+        for (title, text_after) in [
+            ("The ` mark", "and `code` after"),
+            ("Use `x` now", "and ` after"),
+            ("``", "and `` after"),
+        ] {
+            let link = crate::note_links::note_link_markdown(
+                title,
+                "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+                None,
+            );
+            let linked: Vec<String> = linked_note_ulids(&format!("On {link} {text_after}"))
+                .into_iter()
+                .collect();
+            assert_eq!(linked, vec!["01jh5k3q2x9y8w7v6t5s4r3q2p"], "{title}");
+        }
+    }
+
+    #[test]
     fn legacy_mentions_count_as_links_outside_code_only() {
         let body =
             "Met @note-trial-14-01jh5k3q2x9y8w7v6t5s4r3q2s and @01jh5k3q2x9y8w7v6t5s4r3q2t.\n\

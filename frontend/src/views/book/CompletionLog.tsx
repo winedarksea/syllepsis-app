@@ -1,7 +1,7 @@
-// Book View ▸ Completion log: finished tasks grouped by the day they were completed, newest day
+// Completion log (Book View's menu, Tasks' view menu): finished tasks grouped by the day they were completed, newest day
 // first, then done tasks with no completion date, then cancelled work on its own. Read-only: a
 // row opens its note; statuses change in Tasks. Reopening a task clears its completion date, so
-// the log lists only work that is complete now (no history is kept).
+// the log lists only work that is complete now (no history is kept), and says so.
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { describeError, type DescribedError } from '../../lib/describeError';
 import { formatDateTime } from '../../lib/formatDate';
 import type { CompletionLog as CompletionLogData, TaskEntry } from '../../types';
+import { TaskHandoffLines } from '../tasks/TaskHandoffLines';
 import { taskDisplayTitle } from '../tasks/taskModel';
 import './BookArrange.css';
 
@@ -38,8 +39,10 @@ export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => 
   const nothingFinished = days.length === 0 && doneWithoutDate.length === 0 && cancelled.length === 0;
   return (
     <section className="bv-completion-log list-row-column" aria-label="Completion log">
-      <p className="bv-completion-log__intro">Tasks finished in this book, newest first.</p>
-      {nothingFinished && <p className="bv-completion-log__empty">No finished tasks yet.</p>}
+      <p className="bv-completion-log__intro">
+        Currently completed tasks, newest first. Reopening a task takes it off this list.
+      </p>
+      {nothingFinished && <p className="bv-completion-log__empty">No tasks are completed right now.</p>}
       {days.map((day) => (
         <CompletionLogGroup
           key={day.date}
@@ -84,6 +87,13 @@ function CompletionLogGroup({ title, tasks, showCompletionDate = false, onOpenNo
                 </span>
               )}
             </button>
+            <TaskHandoffLines
+              taskTitle={taskDisplayTitle(task)}
+              status={task.status}
+              handoff={task.handoff}
+              continues={task.continues}
+              onOpenNote={onOpenNote}
+            />
           </li>
         ))}
       </ul>

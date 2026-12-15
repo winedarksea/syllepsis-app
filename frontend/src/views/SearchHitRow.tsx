@@ -4,6 +4,7 @@
 // row only reports its key presses and focus.
 
 import { useId, type KeyboardEvent } from 'react';
+import { useIsCollected } from '../collected/collectedNotesStore';
 import { Icon } from '../components/Icon';
 import { formatListDate } from '../lib/formatDate';
 import { humanize, markdownToPlainPreview } from '../lib/utils';
@@ -51,6 +52,7 @@ export function SearchHitRow({
 }: SearchHitRowProps) {
   const rowId = useId();
   const title = searchHitTitle(hit);
+  const collected = useIsCollected(hit.note_id);
   const hasPassages = hit.passages.length > 0;
   // The snippet shows why the note matched, so it leads; the summary is the fallback. Passages
   // show the same thing more precisely, so a row with passages has no snippet.
@@ -89,6 +91,7 @@ export function SearchHitRow({
         <span className="list-row__meta-line" id={`${rowId}-meta`}>
           {stateLabels.map((label) => <span key={label}>{label}</span>)}
           <span className="sv-hit-score" title={searchHitScoreTooltip(hit)}>{formatSearchRelevancePercent(hit)}</span>
+          {collected && <span className="sv-hit-collected">Collected</span>}
           {matchLabel && <span className="sv-hit-match-label">{matchLabel}</span>}
           {updatedDate && <time className="list-row__date" dateTime={hit.updated}>{updatedDate}</time>}
         </span>
@@ -98,11 +101,11 @@ export function SearchHitRow({
           </span>
         )}
       </button>
-      <SearchHitLinkMenu hit={hit} tabbable={tabbable} />
+      <SearchHitLinkMenu hit={hit} query={query} tabbable={tabbable} />
       <SearchHitSourceLine hit={hit} tabbable={tabbable} />
       {hasPassages && (
         <SearchHitPassages
-          passages={hit.passages}
+          hit={hit}
           query={query}
           resultIndex={index}
           tabbable={tabbable}

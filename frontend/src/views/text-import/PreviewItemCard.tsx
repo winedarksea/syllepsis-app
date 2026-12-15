@@ -18,8 +18,10 @@ const BLOCK_LABEL: Record<string, string> = {
 interface PreviewItemCardProps {
   item: EditableImportItem;
   displayNumber: number;
-  /** Compact cards render read-only until expanded (large-preview windowing). */
+  /** Compact cards render read-only until expanded (a large import's grouped preview). */
   compact: boolean;
+  /** Set where notes can be ticked for a shared action. */
+  selection?: { selected: boolean; onToggle: () => void };
   /** Existing notes this item may repeat (informational; nothing is unticked automatically). */
   duplicateMatches: ImportDuplicateMatch[];
   /** Notes this import already saved, so a duplicate among them reads "In this import". */
@@ -33,7 +35,7 @@ interface PreviewItemCardProps {
  * `#ti-known-categories` datalist rendered once by the view.
  */
 export function PreviewItemCard({
-  item, displayNumber, compact, duplicateMatches, savedNoteIdsThisImport, onChange, onRemove,
+  item, displayNumber, compact, selection, duplicateMatches, savedNoteIdsThisImport, onChange, onRemove,
 }: PreviewItemCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [newCategory, setNewCategory] = useState('');
@@ -57,6 +59,15 @@ export function PreviewItemCard({
       style={item.depth > 0 ? { marginLeft: `${Math.min(item.depth, 4) * 20}px` } : undefined}
     >
       <div className="ti-preview-item-header">
+        {selection && (
+          <input
+            type="checkbox"
+            className="ti-item-select"
+            aria-label={`Select note ${displayNumber}`}
+            checked={selection.selected}
+            onChange={selection.onToggle}
+          />
+        )}
         <span className="ti-item-index">{displayNumber}</span>
         <span className={`ti-kind ti-kind-${item.block_kind}`}>{BLOCK_LABEL[item.block_kind]}</span>
         {item.parent_index != null && (

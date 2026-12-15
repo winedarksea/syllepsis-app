@@ -1,16 +1,22 @@
 // Read-only look at a note without leaving the one in hand: a dialog on desktop, a bottom sheet on
 // phones. "Open" and "Edit" go to the note through the editor, which adds the current note to the
 // reading trail, so Back returns to it. Nothing here writes: the peek only reads the note.
+// Opened on a search passage it scrolls to and marks that passage, and "Open" lands there too. A
+// table shows its header and first rows.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { describeError, type DescribedError } from '../lib/describeError';
+import type { RenderedFindText } from '../editor/renderedFindText';
+import { PASSAGE_NO_LONGER_IN_NOTE_MESSAGE } from '../editor/usePassageLanding';
+import { locatePassageFindTarget, type PassageFindTarget, type SearchPassageLanding } from '../lib/searchPassageLanding';
 import { useStore } from '../lib/store';
 import { displayTitle, noteListTitle } from '../lib/utils';
 import type { NoteDto, NoteScreenMode } from '../types';
 import { DescribedErrorMessage } from './DescribedErrorMessage';
 import { Dialog } from './Dialog';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { TableNotePreview } from './TableNotePreview';
 import './NotePeek.css';
 
 export interface NotePeekProps {
@@ -18,11 +24,18 @@ export interface NotePeekProps {
   /** Shown while the note loads (the card's title), so the heading does not jump. */
   fallbackTitle: string;
   onClose: () => void;
+  /** Before "Open" or "Edit" leaves for the note: a host that is itself a dialog closes here. */
+  onLeaveForNote?: () => void;
   /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
    * the loaded note (null while loading or failed), so an action can depend on it. */
   extraActions?: (loadedNote: NoteDto | null) => ReactNode;
   /** Why this note is shown, above its body (e.g. "Already in the book"). */
   contextLabel?: string;
+  /** The search passage the peek was opened on; omitted or null shows the note from its top. Read
+   * once, when the peek opens. */
+  passageLanding?: SearchPassageLanding | null;
+  /** The search that found the note: a table marks the rows holding all its words. */
+  tableMatchQuery?: string;
 }
 
 type PeekLoad =
@@ -32,15 +45,42 @@ type PeekLoad =
 
 /** Bodies the peek cannot show as prose; the note itself has the right surface for them. */
 const NON_PROSE_BODY_NOTICE: Partial<Record<NoteDto['type'], string>> = {
-  table: 'This note is a table. Open it to see the rows.',
   picture: 'This note is a picture. Open it to see the image.',
   drawing: 'This note is a drawing. Open it to see the sketch.',
 };
 
 const PIN_LOCKED_NOTICE = 'This note is PIN-locked. Open it to unlock and read it.';
 
-function peekBody(note: NoteDto) {
+/** The note's prose, scrolled to `passageLanding` with its match marked as Read-mode Find does. */
+function PeekProse({ markdown, passageLanding }: { markdown: string; passageLanding: SearchPassageLanding | null }) {
+  const [landed, setLanded] = useState<{ findTarget: PassageFindTarget | null } | null>(null);
+  const landOnPassage = useCallback((rendered: RenderedFindText) => {
+    // Once: marking the match renders again, and the reader may have scrolled on since.
+    if (passageLanding) setLanded((current) => current ?? { findTarget: locatePassageFindTarget(rendered, passageLanding) });
+  }, [passageLanding]);
+  return <>
+    {landed?.findTarget === null && <p className="note-peek-notice" role="status">{PASSAGE_NO_LONGER_IN_NOTE_MESSAGE}</p>}
+    <MarkdownRenderer
+      markdown={markdown}
+      className="note-peek-body prose"
+      findPattern={landed?.findTarget?.pattern}
+      findMatchIndex={landed?.findTarget?.matchIndex}
+      onRenderedText={landOnPassage}
+    />
+  </>;
+}
+
+function PeekBody({ note, passageLanding, tableMatchQuery }: {
+  note: NoteDto; passageLanding: SearchPassageLanding | null; tableMatchQuery: string;
+}) {
+  // First, so a locked table's cells are never read.
   if (note.pin_locked && !note.unlocked) return <p className="note-peek-notice">{PIN_LOCKED_NOTICE}</p>;
+  if (note.type === 'table') {
+    return <>
+      {note.summary && <p className="note-peek-summary">{note.summary}</p>}
+      <TableNotePreview noteId={note.id} matchQuery={tableMatchQuery} />
+    </>;
+  }
   const notice = NON_PROSE_BODY_NOTICE[note.type];
   if (notice) {
     return <>
@@ -49,10 +89,14 @@ function peekBody(note: NoteDto) {
     </>;
   }
   if (!note.body.trim()) return <p className="note-peek-notice">This note is empty.</p>;
-  return <MarkdownRenderer markdown={note.body} className="note-peek-body prose" />;
+  return <PeekProse markdown={note.body} passageLanding={passageLanding} />;
 }
 
-export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, contextLabel }: NotePeekProps) {
+export function NotePeek({
+  noteId, fallbackTitle, onClose, onLeaveForNote, extraActions, contextLabel, passageLanding: requestedLanding = null, tableMatchQuery = '',
+}: NotePeekProps) {
+  // Taken at mount: hosts build the landing while rendering, so its identity is not stable.
+  const [passageLanding] = useState(requestedLanding);
   const [load, setLoad] = useState<PeekLoad>({ status: 'loading' });
 
   useEffect(() => {
@@ -66,7 +110,8 @@ export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, context
 
   const openIn = (mode: NoteScreenMode) => {
     onClose();
-    useStore.getState().openEditor(noteId, mode);
+    onLeaveForNote?.();
+    useStore.getState().openEditor(noteId, mode, mode === 'read' && passageLanding ? { passageLanding } : undefined);
   };
 
   const title = load.status === 'loaded' ? noteListTitle(load.note) : displayTitle(fallbackTitle);
@@ -89,7 +134,9 @@ export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, context
       {contextLabel && <p className="note-peek-context">{contextLabel}</p>}
       {load.status === 'loading' && <p className="note-peek-notice" role="status">Loading…</p>}
       {load.status === 'failed' && <DescribedErrorMessage error={load.error} prefix="Could not load this note: " />}
-      {load.status === 'loaded' && peekBody(load.note)}
+      {load.status === 'loaded' && (
+        <PeekBody note={load.note} passageLanding={passageLanding} tableMatchQuery={tableMatchQuery} />
+      )}
     </Dialog>
   );
 }

@@ -1,10 +1,21 @@
 // Note reads and writes: lists, the editor's load/save cycle, rendering, trash. Workflow status
 // changes live with the task commands (taskHandlers.js).
 import { marked } from 'marked';
+import { checklistSummary } from '../checklist.js';
+import { NOTE_WRITE_FAULTS } from '../noteWriteFaults.js';
 import { buildBookView, sortedNotesInReadingOrder } from '../bookOrder.js';
+import { recordReopeningOfFinishedTask } from './taskHandlers.js';
 
 // Matches core's list-view preview cut (NoteDto::into_body_preview) closely enough for cards.
 const LIST_BODY_PREVIEW_CHARS = 280;
+/** core starter_template_for_classification: the body of a new note that was given none. */
+const STARTER_BODY_BY_CLASSIFICATION = {
+  todo: '- [ ] ',
+  qa: 'question: \nanswer: \n',
+  quote: '> Quote text\n\nSource: \n',
+  reference: 'Author. (Year). Title. Source. URL.\n',
+  code: '```text\n\n```\n',
+};
 const CLOZE_PATTERN = /\|\|(?:c\d+::)?([^|]+)\|\|/g;
 
 const nowIso = () => new Date().toISOString();
@@ -29,7 +40,10 @@ function noteSummary(note) {
 
 function bodyPreview(note) {
   const isPreview = note.body.length > LIST_BODY_PREVIEW_CHARS;
-  return { ...note, body: isPreview ? note.body.slice(0, LIST_BODY_PREVIEW_CHARS) : note.body, body_is_preview: isPreview };
+  return {
+    ...note, body: isPreview ? note.body.slice(0, LIST_BODY_PREVIEW_CHARS) : note.body, body_is_preview: isPreview,
+    checklist: note.pin_locked ? null : checklistSummary(note.body),
+  };
 }
 
 /** Notes tagged with a category or any of its descendants, per category name. */
@@ -43,6 +57,19 @@ function categoryNoteCounts(book) {
     category.name,
     book.notes.filter((note) => note.categories.some((name) => isWithin(name, category.name))).length,
   ]));
+}
+
+/** Core's `categories_hiding_note`: the note's categories that hide their notes, themselves or
+ * through an ancestor. */
+export function categoriesHidingNote(book, note) {
+  const hidesItsNotes = (name) => {
+    for (let category = book.categories.find((c) => c.name === name); category;
+      category = book.categories.find((c) => c.name === category.parent)) {
+      if (category.hide_tagged_notes) return true;
+    }
+    return false;
+  };
+  return note.categories.filter(hidesItsNotes);
 }
 
 export function newBlankNote(id, objectType, title, classificationKind) {
@@ -63,7 +90,16 @@ export function newBlankNote(id, objectType, title, classificationKind) {
 
 export function noteHandlers(state) {
   return {
-    list_notes: ({ bodyPreview: wantsPreview }) => (wantsPreview ? state.liveNotes().map(bodyPreview) : state.liveNotes()),
+    // Category-hidden notes are listed only when asked for (Notebox ▸ Include private).
+    list_notes: ({ visibility, bodyPreview: wantsPreview }) => {
+      const notes = state.liveNotes().filter((note) => (
+        (categoriesHidingNote(state.book(), note).length > 0) === (visibility === 'hidden')
+      ));
+      return wantsPreview ? notes.map(bodyPreview) : notes;
+    },
+    category_hidden_note_count: ({ name }) => state.liveNotes().filter((note) => (
+      note.categories.includes(name) && categoriesHidingNote(state.book(), note).length > 0
+    )).length,
     unsorted_notes: () => state.liveNotes().filter(noteAwaitsPlacement),
     // The mock list shows every live note, so the count covers them all (the include flags only
     // matter to core's archived and private lists).
@@ -101,18 +137,33 @@ export function noteHandlers(state) {
     list_commentary: [],
     note_sync_activity: null,
 
-    create_note: ({ objectType, title, options }) => {
+    // Like core, every refusal comes before anything is created.
+    create_note: ({ objectType, title, inheritFrom, options }) => {
+      const requestedCategories = options?.categories ?? [];
+      const unknownCategory = requestedCategories.find((name) => !state.book().categories.some((category) => category.name === name));
+      if (unknownCategory) throw new Error(`there is no category #${unknownCategory} in this book, so the note was not created`);
+      const inheritedCategories = inheritFrom ? state.noteById(inheritFrom).categories : [];
+      if (state.consumeInjectedFault(NOTE_WRITE_FAULTS.create)) throw new Error('mock: the note could not be created');
       const note = newBlankNote(state.nextCreatedNoteId(), objectType, title, options?.classification);
+      const starterBody = note.type === 'note' ? STARTER_BODY_BY_CLASSIFICATION[options?.classification] : undefined;
+      note.body = options?.body ?? starterBody ?? '';
+      note.baseline_body = note.body;
+      note.categories = [...new Set([...inheritedCategories, ...requestedCategories])];
+      note.hidden_by_categories = categoriesHidingNote(state.book(), note);
       return state.storeNote(note);
     },
-    // Core keeps the stored prior on a plain save (the editor never moves a note) and the stored
-    // "Keep as reference" flag (the editor has no control for it).
+    // Core keeps the stored prior on a plain save (the editor never moves a note), and what the
+    // backend owns: the "Keep as reference" flag and the handoff record.
     update_note: ({ note }) => {
+      if (state.consumeInjectedFault(NOTE_WRITE_FAULTS.update)) throw new Error('mock: the note could not be saved');
       const stored = state.noteById(note.id);
       const lifecycle = { ...(note.metadata.lifecycle || {}), reference_only: stored.metadata.lifecycle?.reference_only || undefined };
       const saved = {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
-        metadata: { ...note.metadata, lifecycle, dates: { ...note.metadata.dates, updated: nowIso() } },
+        hidden_by_categories: categoriesHidingNote(state.book(), note),
+        metadata: recordReopeningOfFinishedTask(stored.metadata.status, {
+          ...note.metadata, lifecycle, handoff: stored.metadata.handoff, dates: { ...note.metadata.dates, updated: nowIso() },
+        }),
       };
       // storeNote refuses a trashed note; only a save that landed is counted.
       const persisted = state.storeNote(saved);
@@ -136,6 +187,8 @@ export function noteHandlers(state) {
       state.trashNote(id);
       return note;
     },
+    purge_all_trash: () => ({ purged: state.purgeTrash(), unlocked: [], skipped_awaiting_confirmation_delay: [], unreadable_note_file_count: 0 }),
+    set_note_pin_locked: ({ id, locked }) => state.setNotePinLocked(id, locked),
     restore_note: ({ id }) => {
       const note = state.restoreNote(id);
       note.metadata = { ...note.metadata, lifecycle: { ...(note.metadata.lifecycle || {}), marked_for_deletion_at: null } };

@@ -1,0 +1,22 @@
+/* A task's handoff facts: full-width lines under the row or card they belong to. */
+.task-handoff-lines {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.task-handoff-lines__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-handoff-lines .task-handoff-lines__link {
+  /* Lines up with the text when it wraps under it. */
+  padding-inline: 0;
+  color: var(--color-accent);
+}

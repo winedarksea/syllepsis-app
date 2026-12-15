@@ -27,8 +27,19 @@
 }
 
 .source-badge__label {
+  display: flex;
+  min-inline-size: 0;
+}
+
+.source-badge__title {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* `pre` keeps the space before its first separator. */
+.source-badge__pages {
+  flex: none;
+  white-space: pre;
 }

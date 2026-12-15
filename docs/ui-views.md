@@ -30,7 +30,8 @@ Starts at the category level rather than the note level. Users browse categories
 ### Notebox (capture and placement)
 Dedicated view for quick notes awaiting organization. Focused on categorizing, deduplicating, and refining raw captures into the overall structure.
 
-- **Scopes:** Recent, To place (not in the book and not kept as reference), Uncategorized, and This import ("8 of 23 reviewed · Resume later"). This import groups an import batch by category, with counts. "Reviewed" is derived from the notes' current state (placed, kept as reference, merged, or trashed); no counter is written to notes.
+- **Scopes:** Recent, To place (not in the book and not kept as reference), Uncategorized, and This import ("8 of 23 sorted · Resume later"). This import groups an import batch by category, with counts. Unresolved questions about its notes are a separate count that opens them. "Sorted" is derived from the notes' current state (placed, kept as reference, merged, or trashed); no counter is written to notes.
+- **Compare:** with exactly two notes selected, **Compare…** shows them side by side (stacked on phones). A possible repeat's row offers **Compare…** with the note it repeats. Closing returns to the same group, selection and scroll position. The comparison can flag a question for review, or open the merge preview; neither note changes until a merge is confirmed.
 - **Filters dialog:** includes Sources / My notes. A category focus opened from Book View shows as a clearable chip.
 - **Rows:** show a task status menu, a source badge, and Place in book.
 - Each book remembers its last view and Notebox scope. A new book starts on Notebox ▸ Recent.
@@ -46,7 +47,9 @@ See [search.md](search.md) for full search details. Once a search is entered, th
 Each hit lists its matching **passages**: heading, excerpt and match kind. Opening a passage lands on it in Read mode and shows "2 of 2" to step between matches. A hit's menu can copy or insert a link to the note or passage. Filters, including Sources / My notes, live in a Filters dialog like the Notebox's. The header button reads "Filters (n)" when n filters are on. Active filters always show as removable chips, and the dialog has "Clear all filters". Changes apply as they are made, and Done closes the dialog. On a phone the dialog opens as a bottom sheet. The search request sent to core is unchanged.
 
 ### Note Peek and the reading trail
-Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
+Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. A peek opened on a search passage scrolls to it and marks it; a table shows its header and first rows. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
+
+**Passage links.** Each matching passage in Search has its own copy-link control, and the editor's lookup (⌘K while writing) lists the passages under each note. Both link to the passage's section. When the passage has no heading, or its heading repeats in the note, they offer a link labelled as a note link instead, because a repeated heading's `#slug` depends on its position. The lookup searches words only; "Search by meaning" runs the full search on request.
 
 ### Phones (2026-12-13 Android review)
 - **Back** closes one thing per press: the top dialog, menu, drawer or selection, then the open note, then the previous view. At the root it leaves the app. See [android.md](android.md#android-back-2026-12-13).
@@ -65,12 +68,12 @@ At desktop widths the editor shows a rail with four sections:
 - **Outline**, built from headings with the shared slug rule.
 - **Related**, each with its reason (a shared category or similarity), opening a peek.
 - **Links**, both "linked from" and "links to".
-- **Commentary**, docked. Its empty state offers "Run fact-check".
+- **Commentary**, docked. Its empty state offers "Run fact-check". A stored fact-check shows its date, and "Text changed: check again" once the note differs from the text that was checked.
 
 Phones and narrow windows keep the overlay instead.
 
 ### Import review and sources
-Import keeps a resumable draft per book, in memory. A part-way failure stays on Import with edits intact, and a retry sends only the unsaved items under the same import batch. The preview has a section index. Duplicate hints peek at the matching note, labelled "In this import" or "Already in the book".
+Import keeps a resumable draft per book, in memory. A part-way failure stays on Import with edits intact, and a retry sends only the unsaved items under the same import batch. The preview has a section index. Over 60 notes it opens as groups (one per section, or runs of 50 notes without headings) with counts and the first and last note; one group opens at a time, and a category can go to a whole group or to the notes ticked in it. Duplicate hints peek at the matching note, labelled "In this import" or "Already in the book".
 
 **Import as source** marks the notes as external material, recording the title, kind, file name and page range. Source notes show a badge such as "Chen et al. · PDF · p. 12". Clicking the badge lists everything from that source. Their commentary is labelled "My notes on this source", and a peek offers "Insert citation".
 
@@ -113,6 +116,7 @@ Planned analytics:
 ### Diagnostics & Repair View
 When there is nothing to fix, these views show an empty state with a next action:
 - **Duplicate Review** offers "Open Diagnostics". It explains that a pair you keep both of (Keep both) stays out until either note changes, and a pair you link stays out while the link remains.
+- **Questions**, a tab of Duplicate Review, lists open questions about two notes, flagged from a comparison or from a pair's **Flag for review…**. Each links to both notes (to the section when one was chosen) and can be compared, edited, resolved, reopened or deleted. On phones the tabs appear once a question exists. Questions are withheld while either note is locked, hidden or in the Trash, and locking a note with a PIN deletes its questions, after a warning that gives their number.
 - **Diagnostics** offers "Run checks again", which shows as busy while the checks run.
 
 Their error states do not offer a retry yet.

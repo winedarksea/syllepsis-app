@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
+import { noteCountText } from '../../lib/noteCountText';
 import { useStore } from '../../lib/store';
 import { categoriesForPickers } from '../../lib/categoryVisibility';
 import { Icon } from '../../components/Icon';
@@ -14,6 +15,8 @@ import type {
 } from '../../types';
 import { ImportControls, TEXT_SOURCE } from './ImportControls';
 import { useImportPluginList } from './useImportPluginList';
+import { ImportPreviewGroupList } from './ImportPreviewGroupList';
+import { IMPORT_PREVIEW_GROUPS_CONFIG } from './importPreviewGroups';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
@@ -31,6 +34,7 @@ import { useImportCommit } from './useImportCommit';
 import { useImportDraftPersistence, type LatestImportViewState } from './useImportDraftPersistence';
 import { draftFieldsForNewImport, emptyImportDraft, type ImportDraft } from './importDraftStash';
 import { importCommitOriginFor } from './importBatchOrigin';
+import { keepAsReferenceRequestField } from './importKeepAsReference';
 import { importPreviewSections, previewCardAt, type ImportPreviewSection } from './importSectionIndex';
 import { ImportReviewResumeCard } from '../import-review/ImportReviewResumeCard';
 import { openImportReview } from '../import-review/openImportReview';
@@ -39,6 +43,7 @@ import {
   sourceChoiceCommitBlockReason, sourceChoiceForNewImport, sourceChoiceForPickedFile, type ImportSourceChoice,
 } from './importSourceChoice';
 import {
+  addCategoryToItems,
   toBackendImportItem,
   toEditableImportItems,
   type EditableImportItem,
@@ -47,10 +52,6 @@ import './TextImportView.css';
 
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
-
-/** Previews beyond this many items render compact cards behind a "show all" gate. */
-const LARGE_PREVIEW_THRESHOLD = 800;
-const RENDER_CAP = 200;
 
 // The intro names plug-ins only when one can run here, so a device without any does not advertise them.
 const INTRO_WITH_IMPORT_PLUGINS =
@@ -62,9 +63,9 @@ export function TextImportView() {
   const bookPath = useStore((s) => s.book?.path ?? null);
   const [draft, setDraft] = useState<ImportDraft>(emptyImportDraft);
   const {
-    sourceText, options, source, placementMode, placementCategory, placementNoteId,
+    sourceText, options, source, placementMode, placementCategory, placementNoteId, keepAsReference,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds, sourceChoice,
+    fileLevelFrontmatterAlreadySaved, importBatchId, importBatchLabel, sourceFileName, savedNoteIds, sourceChoice,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -76,7 +77,6 @@ export function TextImportView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
@@ -120,7 +120,6 @@ export function TextImportView() {
         sourceChoice: sourceChoiceForNewImport(current.sourceChoice, nextSourceFileName),
       };
     });
-    setShowAll(false);
     resetLlmState();
   }, [resetLlmState, updateDraft]);
 
@@ -167,19 +166,17 @@ export function TextImportView() {
     resetLlmState();
   }, [resetLlmState, updateDraft]);
 
-  const applySuggestion = useCallback((name: string, suggestedItemKeys: string[]) => {
-    const targetKeys = new Set(suggestedItemKeys);
+  const applySuggestion = useCallback((name: string, itemKeys: string[]) => {
+    const { addedCount } = addCategoryToItems(items, name, itemKeys);
+    if (addedCount === 0) {
+      setNotice(`#${name} was already on ${itemKeys.length === 1 ? 'that note' : 'all of those notes'}.`);
+      return;
+    }
     updateDraft((current) => ({
-      ...current,
-      items: current.items.map((item) => {
-        if (!targetKeys.has(item.preview_item_key)) return item;
-        if (item.categories.includes(name) || item.category_context === name) return item;
-        return { ...item, categories: [...item.categories, name] };
-      }),
-      previewHasEdits: true,
+      ...current, items: addCategoryToItems(current.items, name, itemKeys).items, previewHasEdits: true,
     }));
-    setNotice(`Added #${name} to ${suggestedItemKeys.length} note${suggestedItemKeys.length === 1 ? '' : 's'}.`);
-  }, [updateDraft]);
+    setNotice(`Added #${name} to ${noteCountText(addedCount)}.`);
+  }, [items, updateDraft]);
 
   const changeSource = useCallback(async (nextSource: string) => {
     if (!(await confirmDiscardPreviewEdits())) return;
@@ -250,13 +247,18 @@ export function TextImportView() {
   );
 
   const importOrigin = useMemo(
-    () => importCommitOriginFor({ importBatchId, sourceFileName, sourceChoice }), [importBatchId, sourceFileName, sourceChoice],
+    () => importCommitOriginFor({ importBatchId, importBatchLabel, sourceFileName, sourceChoice }),
+    [importBatchId, importBatchLabel, sourceFileName, sourceChoice],
+  );
+  const keepReferenceField = useMemo(
+    () => keepAsReferenceRequestField({ keepAsReference, placementMode }), [keepAsReference, placementMode],
   );
   const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
     preview,
     snapshot: commitSnapshot,
     placement,
     origin: importOrigin,
+    keepReferenceField,
     fileLevelFrontmatterAlreadySaved,
     commitDisabled,
     updateDraft,
@@ -305,25 +307,16 @@ export function TextImportView() {
     return [...names].sort();
   }, [categories, items, preview]);
 
-  const largePreview = items.length > LARGE_PREVIEW_THRESHOLD;
-  const visibleItems = largePreview && !showAll ? items.slice(0, RENDER_CAP) : items;
+  // By the size the preview arrived with, so removing notes never switches the layout mid-review.
+  const showsGroups = (preview?.items.length ?? 0) > IMPORT_PREVIEW_GROUPS_CONFIG.listEveryNoteUpTo;
   const savedNoteIdSet = useMemo(() => new Set(savedNoteIds), [savedNoteIds]);
-  const sections = useMemo(() => importPreviewSections(items), [items]);
+  const sections = useMemo(() => (showsGroups ? [] : importPreviewSections(items)), [items, showsGroups]);
   const previewListRef = useRef<HTMLDivElement>(null);
-  const [pendingSectionJump, setPendingSectionJump] = useState<number | null>(null);
   const jumpToSection = useCallback((section: ImportPreviewSection) => {
-    // A section past the large-preview cap is not rendered yet: show all, then jump once it is.
-    if (section.firstPosition >= visibleItems.length) setShowAll(true);
-    setPendingSectionJump(section.firstPosition);
-  }, [visibleItems.length]);
-  useEffect(() => {
-    if (pendingSectionJump === null || !previewListRef.current) return;
-    const card = previewCardAt(previewListRef.current, pendingSectionJump);
-    if (!card) return;
-    card.scrollIntoView?.({ block: 'start' });
-    card.focus({ preventScroll: true });
-    setPendingSectionJump(null);
-  }, [pendingSectionJump, visibleItems]);
+    const card = previewListRef.current && previewCardAt(previewListRef.current, section.firstPosition);
+    card?.scrollIntoView?.({ block: 'start' });
+    card?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div className="ti-root">
@@ -372,6 +365,8 @@ export function TextImportView() {
             notes={notes}
             sourceChoice={sourceChoice}
             onSourceChoiceChange={changeSourceChoice}
+            keepAsReference={keepAsReference}
+            onKeepAsReferenceChange={(keep) => updateDraft({ keepAsReference: keep })}
             busy={busy}
             onPreview={runPreview}
             commitDisabled={commitDisabled}
@@ -444,25 +439,32 @@ export function TextImportView() {
                     ))}
                   </datalist>
 
-                  <div className="ti-preview-list" ref={previewListRef}>
-                    {visibleItems.map((item, position) => (
-                      <PreviewItemCard
-                        key={`${item.index}-${position}`}
-                        item={item}
-                        displayNumber={position + 1}
-                        compact={largePreview}
-                        duplicateMatches={duplicateCheck.matchesFor(item)}
-                        savedNoteIdsThisImport={savedNoteIdSet}
-                        onChange={(patch) => updateItemAt(position, patch)}
-                        onRemove={() => removeItemAt(position)}
-                      />
-                    ))}
-                  </div>
-
-                  {largePreview && !showAll && (
-                    <button className="btn ti-show-all" onClick={() => setShowAll(true)}>
-                      Show all {items.length} items
-                    </button>
+                  {showsGroups ? (
+                    <ImportPreviewGroupList
+                      key={`groups-${previewGeneration}`}
+                      items={items}
+                      categories={categories}
+                      duplicateMatchesFor={duplicateCheck.matchesFor}
+                      savedNoteIdsThisImport={savedNoteIdSet}
+                      onChangeItem={updateItemAt}
+                      onRemoveItem={removeItemAt}
+                      onAddCategory={applySuggestion}
+                    />
+                  ) : (
+                    <div className="ti-preview-list" ref={previewListRef}>
+                      {items.map((item, position) => (
+                        <PreviewItemCard
+                          key={`${item.index}-${position}`}
+                          item={item}
+                          displayNumber={position + 1}
+                          compact={false}
+                          duplicateMatches={duplicateCheck.matchesFor(item)}
+                          savedNoteIdsThisImport={savedNoteIdSet}
+                          onChange={(patch) => updateItemAt(position, patch)}
+                          onRemove={() => removeItemAt(position)}
+                        />
+                      ))}
+                    </div>
                   )}
                 </fieldset>
               </div>

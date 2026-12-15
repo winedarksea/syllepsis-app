@@ -4,6 +4,7 @@
 import { buildHouseNotesBook } from './books/houseNotesBook.js';
 import { buildDuplicateReviewQueue } from './duplicateReviewQueue.js';
 import { buildSoundLocalizationBook } from './books/soundLocalizationBook.js';
+import { installNoteLifecycleEffects } from './noteLifecycleEffects.js';
 import { installNoteLinkResolution } from './noteLinkResolution.js';
 
 const FIXTURE_BOOK_BUILDERS = [buildHouseNotesBook, buildSoundLocalizationBook];
@@ -45,6 +46,9 @@ export function createMockBackendState() {
     scriptNextFullSearch(script) {
       state.nextFullSearchScript = script;
     },
+
+    /** Stored open questions about two notes, hidden ones included (openQuestionHandlers.js). */
+    openQuestions: [],
 
     /** The Duplicate Review queue; empty unless a scenario scripts one. */
     duplicateReviewQueue: [],
@@ -138,5 +142,6 @@ export function createMockBackendState() {
     },
   };
   installNoteLinkResolution(state);
+  installNoteLifecycleEffects(state);
   return state;
 }

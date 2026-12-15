@@ -13,7 +13,6 @@ Future extension: have an option to drag to select notes, then run the "merge no
 
 Notebox badges: Orphan, Dusty and Evergreen are done (2026-12-10 wave; thresholds in `notebox_badges` config, no Settings panel yet). Still open: "Cluster Hub" badge, a note that your vector model identifies as the absolute semantic center of a massive cluster of other notes.
 
-side by side note comparison
 
 Stats view
 Show stats that reward the user for making progress on adding and sorting notes. Maybe a new trending or pattern page. Like a fitness app, encouraging fitness. A "completeness" or build out statistic.
@@ -579,3 +578,41 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 - **Optional gestures:** board swipe between columns, long-press to select in the Notebox.
 - **Multi-cut preview** for Split.
 - **Conflict emphasis in duplicates:** highlight where two notes disagree rather than where they overlap.
+
+# OPEN AFTER THE 2026-12-15 FRONTEND REVIEW WAVE
+The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links and Peek, New in category, Notebox row hierarchy, comparison and open questions, text selection in Book View, task handoffs and checklist ticking, source line and annotations, collected reading list. Checked with unit tests and the mocked e2e only: not on the A03s, in WKWebView, or against a real book.
+
+**Review items not built:**
+- **Compare with draft** (p2): put a found passage beside the draft and preview adding or replacing text. Two whole notes can be compared; a passage and a draft cannot.
+- **Find an existing note from a category** (p3). Nothing can open Search already filtered to a category.
+- **Fiction references** (p5): from a scene, peek at a character's latest timeline entry, map location or voice examples.
+- **Durable completion changelog** (p7): dated completion, handoff and reopening events. The log shows only tasks that are done now.
+- **Book-and-note links across books**, and a route from a task to research in another book (p9, p10). Deferred since 2026-12-13.
+- **Permanent collections** (p9). The review asks to validate demand with the temporary list first.
+
+**Decisions to confirm:**
+- PIN-locking a note deletes its open questions, after a warning, because their text may quote the note.
+- A mouse click in Book View opens the note after 350 ms, so that a double-click can select a word.
+- The collected list is kept in memory only and is lost on restart.
+- "Keep all as reference" at import is off by default.
+- A new note whose only edit was removing its category is kept, not discarded.
+
+**Leftovers:**
+- The PIN-lock warning can undercount: core withholds questions whose other note is hidden, locked or in the Trash, yet locking deletes them too. An exact count needs a command.
+- A permanent deletion goes ahead when a question file cannot be read, and leaves that file in place (logged only).
+- Changing only the title in Edit saves the re-exported body, so a fact-check can then say "Text changed".
+- Core does not treat `<!-- -->` as a comment: a checklist item inside one counts and can show as the next item.
+- The unused-category cleanup can delete a category when its only note has it removed.
+- A question deleted through sync may stay in another device's local sync trash (not investigated).
+- A follow-up that was half saved can be resumed only until the app restarts.
+- Importing a pack as a new book (`PacksView.tsx`) swaps books without waiting for pending note saves or checklist ticks.
+- "After existing note" import: a retried remainder chains to the same previous note as the first batch, not to the last one saved (read in `commit.rs`, not reproduced).
+- `finish_task_with_follow_up` returns an empty `hidden_by_categories`; the UI reads the note back.
+- Passage links: a hit does not say whether its heading repeats, so the note is read on hover or focus. A flag on `SearchHitPassage` would remove that read.
+- A note PIN-locked after a search keeps its title in a link copied from those results.
+- The comparison highlights matching passages, not the words that differ.
+- Collect is not offered in the graph's timeline mode. Two passages from one section give two identical links.
+- Split tools in the outline: phones show no outline, so they keep only the More menu. Headings nested in a list or quote are offered as split points and may leave a bare `- ` behind (read in `split_points.rs`, not run). Each outline heading adds a Tab stop.
+- Graph redraw speed with edge dimming is unmeasured on a large graph and on the A03s.
+
+**Device checks:** long-press text selection in Book View; copying passage links in WKWebView and the Android WebView; keyboard focus after Add my note; `crypto.subtle` for "Text changed"; Back and the checklist sheet on the A03s.

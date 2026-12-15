@@ -1,9 +1,13 @@
-//! "Finish and create follow-up": close a task that still has unchecked items, carrying the
-//! chosen ones (and any newly typed work) into a new to-do that links back to it.
+//! "Finish and create follow-up": close a task, carrying the chosen unchecked items and any newly
+//! typed work into a new to-do that links back to it. A task with nothing left open can be
+//! finished this way too, with new work only.
 //!
 //! Order protects the user's work: the follow-up is written first and the original is closed only
 //! after that succeeded, so a failed create leaves the original open with every item still in it.
-//! The original's body is never edited; its unchecked items stay where they are.
+//! The original's body is never edited; its unchecked items stay where they are. What moved is
+//! recorded in both notes' `metadata.handoff` (see [`super::handoff_record`]), each in the same
+//! write as the note itself, so there is never a follow-up without its record or a closed task
+//! whose record is still owed.
 //!
 //! The client mints the follow-up's ulid once per dialog and sends it with every attempt, so a
 //! retry (after a lost response, or a failure closing the original) finds the note the first
@@ -13,17 +17,19 @@
 //! Callers serialize writes per book (the Tauri book lock), so two attempts never race between the
 //! existence check and the write.
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::handoff_record::{
+    handoff_record_for_original, open_item_texts, take_each_once, FollowUpItems,
+};
 use super::status_dates::{apply_workflow_status_change, parse_client_local_date};
 use crate::app::commands::ensure_categories_declared;
 use crate::app::dto::NoteDto;
 use crate::app::note_link_targets::note_link_label;
 use crate::error::{CoreError, CoreResult};
 use crate::id::{is_valid_ulid, NoteId};
-use crate::markdown::checklist_items;
-use crate::model::{ClassificationKind, Note, NoteStatus, ObjectType};
+use crate::model::{ClassificationKind, Note, NoteStatus, ObjectType, TaskContinuationRecord};
 use crate::note_links::{linked_note_ulids, note_link_markdown};
 use crate::storage::{Book, NoteStore};
 
@@ -52,7 +58,7 @@ pub struct FinishTaskWithFollowUpRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct FinishTaskWithFollowUpOutcome {
-    /// The original, now Done.
+    /// The original, now Done, with the handoff last in its `metadata.handoff.handed_off_to`.
     pub original: NoteDto,
     pub follow_up: NoteDto,
     /// A retry found the follow-up an earlier attempt wrote and reused it.
@@ -85,6 +91,10 @@ pub(super) fn finish_task_with_follow_up_saving_with(
         ));
     }
     let follow_up_id = follow_up_note_id(&request, &original_id)?;
+    let items = FollowUpItems {
+        carried: single_line_items(&request.carried_items)?,
+        new: single_line_items(&request.new_items)?,
+    };
 
     let (follow_up, reused_existing_follow_up) =
         match book.store.read_note_if_exists(&follow_up_id)? {
@@ -100,16 +110,31 @@ pub(super) fn finish_task_with_follow_up_saving_with(
                         follow_up_id.as_str()
                     )));
                 }
-                let follow_up = new_follow_up_note(book, &request, &original, follow_up_id)?;
+                let follow_up =
+                    new_follow_up_note(book, &request, &original, follow_up_id, &items, today)?;
                 ensure_categories_declared(book, &follow_up.categories)?;
                 save_note(book, &follow_up)?;
                 (follow_up, false)
             }
         };
 
-    // Only Done is skipped (a retry after the original was closed): finishing a Cancelled task
-    // still moves it to Done, which is what the user chose.
-    if original.metadata.status != Some(NoteStatus::Done) {
+    let continuation = continuation_of_original(&follow_up, &original);
+    let already_recorded = original
+        .metadata
+        .handoff
+        .handed_off_to
+        .iter()
+        .any(|record| record.follow_up_id.same_identity(&follow_up.id));
+    // Only a Done original that already has its record is skipped (a retry after it was closed):
+    // finishing a Cancelled task still moves it to Done, which is what the user chose.
+    let record_owed = continuation.is_some() && !already_recorded;
+    if original.metadata.status != Some(NoteStatus::Done) || record_owed {
+        // A follow-up saved before records were kept has none to copy; then neither has the task.
+        if let Some(continuation) = continuation {
+            let record =
+                handoff_record_for_original(&original, &follow_up.id, continuation, &items, today)?;
+            original.metadata.handoff.record_handoff(record);
+        }
         apply_workflow_status_change(&mut original.metadata, Some(NoteStatus::Done), today);
         original.metadata.dates.updated = Utc::now();
         save_note(book, &original).map_err(|error| {
@@ -161,13 +186,27 @@ fn follow_up_note_id(
     ))
 }
 
-/// A note already holding the follow-up's ulid is reused only if it links back to this original,
-/// i.e. it is what an earlier attempt of this same finish wrote. Anything else is someone else's
-/// note, and adopting it would close the task against the wrong follow-up.
+/// The follow-up's record of continuing `original`, if it carries one.
+fn continuation_of_original<'note>(
+    follow_up: &'note Note,
+    original: &Note,
+) -> Option<&'note TaskContinuationRecord> {
+    follow_up
+        .metadata
+        .handoff
+        .continues
+        .as_ref()
+        .filter(|continues| continues.original_id.same_identity(&original.id))
+}
+
+/// A note already holding the follow-up's ulid is reused only if its record or its body points
+/// back at this original, i.e. it is what an earlier attempt of this same finish wrote. Anything
+/// else is someone else's note, and adopting it would close the task against the wrong follow-up.
 fn adopt_follow_up_from_earlier_attempt(existing: Note, original: &Note) -> CoreResult<Note> {
-    let links_back =
-        !existing.is_pin_locked() && linked_note_ulids(&existing.body).contains(original.id.ulid());
-    if !links_back {
+    let links_back = || {
+        !existing.is_pin_locked() && linked_note_ulids(&existing.body).contains(original.id.ulid())
+    };
+    if continuation_of_original(&existing, original).is_none() && !links_back() {
         return Err(CoreError::InvalidId(format!(
             "the follow-up id {} already belongs to a note that is not a follow-up of this task; \
              nothing was changed",
@@ -182,12 +221,12 @@ fn new_follow_up_note(
     request: &FinishTaskWithFollowUpRequest,
     original: &Note,
     follow_up_id: NoteId,
+    items: &FollowUpItems,
+    today: NaiveDate,
 ) -> CoreResult<Note> {
-    let carried_items = single_line_items(&request.carried_items)?;
-    refuse_items_no_longer_open_in(original, &carried_items)?;
-    let mut items = carried_items;
-    items.extend(single_line_items(&request.new_items)?);
-    if items.is_empty() {
+    refuse_items_no_longer_open_in(original, &items.carried)?;
+    let checklist: Vec<String> = items.carried.iter().chain(&items.new).cloned().collect();
+    if checklist.is_empty() {
         return Err(CoreError::InvalidBook(
             "choose at least one item for the follow-up".to_string(),
         ));
@@ -199,7 +238,8 @@ fn new_follow_up_note(
         book.config.markdown.dialect_version.clone(),
     );
     follow_up.id = follow_up_id;
-    follow_up.body = follow_up_body(&items, &note_link_label(original), original.id.as_str());
+    follow_up.body = follow_up_body(&checklist, &note_link_label(original), original.id.as_str());
+    follow_up.metadata.handoff.continues = Some(items.continuation_of(original, today));
     follow_up.categories = request.categories.clone();
     follow_up.metadata.classification.kind = ClassificationKind::Todo;
     follow_up.metadata.classification.priority = original.metadata.classification.priority;
@@ -234,27 +274,18 @@ fn single_line_items(items: &[String]) -> CoreResult<Vec<String>> {
 /// twice must be there twice). A task edited after the dialog opened is refused rather than
 /// carrying work that was meanwhile ticked off or reworded.
 fn refuse_items_no_longer_open_in(original: &Note, carried_items: &[String]) -> CoreResult<()> {
-    let mut open_items: Vec<String> = checklist_items(&original.body)
-        .into_iter()
-        .filter(|item| !matches!(item.status, NoteStatus::Done | NoteStatus::Cancelled))
-        .map(|item| item.text)
-        .collect();
-    for carried in carried_items {
-        match open_items.iter().position(|open| open == carried) {
-            Some(index) => {
-                open_items.swap_remove(index);
-            }
-            None => {
-                return Err(CoreError::InvalidBook(format!(
-                    "'{carried}' is no longer an unchecked item of this task, so nothing was \
-                     changed; review the task and try again"
-                )))
-            }
-        }
+    match take_each_once(&mut open_item_texts(original), carried_items) {
+        Some(carried) => Err(CoreError::InvalidBook(format!(
+            "'{carried}' is no longer an unchecked item of this task, so nothing was changed; \
+             review the task and try again"
+        ))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
+#[cfg(test)]
+#[path = "follow_up_handoff_tests.rs"]
+mod handoff_tests;
 #[cfg(test)]
 #[path = "follow_up_tests.rs"]
 mod tests;

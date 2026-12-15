@@ -5,8 +5,9 @@
 //! - the URL is [`NOTE_LINK_URL_PREFIX`] + the note id, then `#` + the heading slug when one is
 //!   given (an empty slug is the same as none);
 //! - parsing splits on the first `#`; a URL with an empty id is not a note link;
-//! - the markdown link text has `\`, `[` and `]` backslash-escaped and its whitespace runs
-//!   flattened to single spaces, so a title can neither end the link early nor break the line;
+//! - the markdown link text has `\`, `[`, `]` and the backtick backslash-escaped and its whitespace
+//!   runs flattened to single spaces, so a title can neither end the link early, break the line,
+//!   nor open a code span that swallows the link;
 //! - a destination containing whitespace, `(`, `)`, `<` or `>` is wrapped in `<...>` (with `<`
 //!   and `>` escaped), the CommonMark form that keeps such an id in one destination.
 
@@ -97,12 +98,13 @@ pub fn note_link_markdown(link_text: &str, note_id: &str, heading_slug: Option<&
 }
 
 /// Link text safe inside `[...]`: whitespace runs (line breaks included) become one space, and
-/// `\`, `[`, `]` are backslash-escaped.
+/// `\`, `[`, `]` and the backtick are backslash-escaped. A bare backtick pairs with a later one on
+/// the line into a code span, which CommonMark reads before links, so the link would be lost.
 pub fn escape_note_link_text(link_text: &str) -> String {
     let flattened = link_text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut escaped = String::with_capacity(flattened.len());
     for character in flattened.chars() {
-        if matches!(character, '[' | ']' | '\\') {
+        if matches!(character, '[' | ']' | '\\' | '`') {
             escaped.push('\\');
         }
         escaped.push(character);

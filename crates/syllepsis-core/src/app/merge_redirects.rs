@@ -140,6 +140,52 @@ pub fn resolve_note_redirect_admitting(
     })
 }
 
+/// [`resolve_note_redirect`] for a surface that shows only what the default view does: a chain
+/// passing through a merged note that was private answers `Ok(None)`, since following it would
+/// reveal where that note's text went. The note the chain ends on is still the caller's to gate.
+pub(crate) fn resolve_note_redirect_through_public_merges(
+    book: &Book,
+    category_privacy: &CategoryPrivacyFlags,
+    id: &str,
+) -> CoreResult<Option<NoteId>> {
+    resolve_note_redirect_admitting(book, id, |hop| match hop {
+        MergeRedirectHop::TrashedNote(note) => !merged_note_is_private(category_privacy, note),
+        MergeRedirectHop::PurgedRedirect(redirect) => !redirect.source_was_private,
+    })
+}
+
+/// Every note id from `start` along its merges, `start` and purged ones included, each once, and
+/// whether the way could be followed to its end. For privacy clean-up, which must find a note
+/// anywhere on the way: unlike [`resolve_note_redirect`] it has no hop limit, and a loop simply
+/// ends it. An unreadable note or redirect stops it with the error and the ids found so far.
+pub(crate) fn notes_along_merge_redirects(
+    book: &Book,
+    start: &NoteId,
+) -> (Vec<NoteId>, CoreResult<()>) {
+    let mut found: Vec<NoteId> = Vec::new();
+    let mut next = Some(start.clone());
+    while let Some(current) = next.take() {
+        if found.iter().any(|seen| seen.same_identity(&current)) {
+            break;
+        }
+        let step = merge_target_of(book, &current);
+        found.push(current);
+        match step {
+            Ok(target) => next = target,
+            Err(error) => return (found, Err(error)),
+        }
+    }
+    (found, Ok(()))
+}
+
+/// The note `id` was merged into, read from its own file or the redirect its purge left.
+fn merge_target_of(book: &Book, id: &NoteId) -> CoreResult<Option<NoteId>> {
+    Ok(match book.store.read_note_if_exists(id)? {
+        Some(note) => note.metadata.lifecycle.merged_into,
+        None => read_purged_merge_redirect(book, id)?.map(|redirect| redirect.merged_into),
+    })
+}
+
 fn step_for_existing_note(note: &Note) -> RedirectStep {
     match &note.metadata.lifecycle.merged_into {
         Some(next) => RedirectStep::MergedNote(next.clone()),

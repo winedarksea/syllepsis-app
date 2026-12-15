@@ -12,6 +12,7 @@ import {
   buildArrangeSections, planAdjacentMove, recordNotePosition,
   type AdjacentSwap, type ArrangeDirection, type ArrangePlacementCandidate, type ArrangeSection,
 } from './bookArrangeModel';
+import { neighbourProseFromBook } from './bookNeighbourProse';
 import {
   ARRANGE_MESSAGES, bookOrderMatches, findVerifiedPlacement, undoAdjacentSwap, undoRecordedMove,
   writeArrangePlacement, type ArrangeUndoOutcome,
@@ -68,6 +69,7 @@ function titlesById(sections: readonly ArrangeSection[]): Map<string, string> {
 export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView: () => Promise<RenderItem[] | null>) {
   const sections = useMemo(() => buildArrangeSections(items), [items]);
   const titleById = useMemo(() => titlesById(sections), [sections]);
+  const neighbourProse = useMemo(() => neighbourProseFromBook(items), [items]);
   const [pendingMove, setPendingMove] = useState<PendingArrangeMove | null>(null);
   const [committing, setCommitting] = useState(false);
   const latestRequestSerialRef = useRef(0);
@@ -142,7 +144,7 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
   const moveWithDialog = useCallback(async (noteId: string) => {
     cancelMove();
     const position = recordNotePosition(sections, noteId);
-    const outcome = await requestPlaceInBook({ noteId, noteTitle: position?.title });
+    const outcome = await requestPlaceInBook({ noteId, noteTitle: position?.title, neighbourProse });
     if (outcome.kind === 'cancelled') return;
     await reloadBookView();
     if (outcome.kind !== 'placed' || !position || position.candidates.length === 0) return;
@@ -155,7 +157,7 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
         onAction: () => { void reportUndo(() => undoRecordedMove(position)); },
       },
     });
-  }, [cancelMove, reloadBookView, reportUndo, sections]);
+  }, [cancelMove, neighbourProse, reloadBookView, reportUndo, sections]);
 
-  return { sections, pendingMove, committing, requestMove, cancelMove, confirmMove, moveWithDialog };
+  return { sections, neighbourProse, pendingMove, committing, requestMove, cancelMove, confirmMove, moveWithDialog };
 }

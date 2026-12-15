@@ -86,6 +86,43 @@ describe('SplitDialog', () => {
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
+  describe('opened at an outline heading', () => {
+    const REPEATED = 'Intro.\n\n## Setup\n\nfirst rig\n\n## Run\n\na\n\n## Setup\n\nsecond rig';
+    const splitPointAt = (body: string, index: number, text: string): HeadingSplitPoint => (
+      { level: 2, text, byte_start: utf8Length(body.slice(0, index)) }
+    );
+    const REPEATED_POINTS = [
+      splitPointAt(REPEATED, REPEATED.indexOf('## Setup'), 'Setup'),
+      splitPointAt(REPEATED, REPEATED.indexOf('## Run'), 'Run'),
+      splitPointAt(REPEATED, REPEATED.lastIndexOf('## Setup'), 'Setup'),
+    ];
+
+    it('splits at the repeat that was clicked, even over a Source cursor', async () => {
+      const props = renderSplit({
+        body: REPEATED, sourceCursorIndex: 'Intro'.length,
+        requestedHeading: { headingIndex: 2, outlinedBody: REPEATED },
+        loadHeadingSplitPoints: vi.fn(async () => REPEATED_POINTS),
+      });
+      const setups = await screen.findAllByRole('radio', { name: 'Before “Setup”' }) as HTMLInputElement[];
+      expect(setups.map((radio) => radio.checked)).toEqual([false, true]);
+      fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
+      await waitFor(() => expect(props.onSplit).toHaveBeenCalledWith(
+        expect.objectContaining({ splitAtUtf8Byte: REPEATED_POINTS[2].byte_start }), 'Setup',
+      ));
+    });
+
+    it('says why the heading that starts the note cannot be split at, and chooses nothing else', async () => {
+      const body = '## Trial 1\n\na\n\n## Trial 2\n\nb';
+      renderSplit({
+        body, requestedHeading: { headingIndex: 0, outlinedBody: body },
+        loadHeadingSplitPoints: vi.fn(async () => [splitPointAt(body, body.indexOf('## Trial 2'), 'Trial 2')]),
+      });
+      expect((await screen.findByRole('status')).textContent).toContain('“Trial 1” starts the note');
+      expect((screen.getByRole('radio', { name: 'Before “Trial 2”' }) as HTMLInputElement).checked).toBe(false);
+      expect((screen.getByRole('button', { name: 'Split note' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
   it('asks before Escape drops a typed second-note title', async () => {
     renderConfirmDialogHost();
     const props = renderSplit();

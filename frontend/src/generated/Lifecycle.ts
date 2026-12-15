@@ -48,8 +48,8 @@ archived?: boolean,
 /**
  * "Keep as reference": the note stays in the book's corpus (search, related notes, every
  * list) but is not waiting to be placed, so it leaves the Notebox's To place scope and badge.
- * Backend-owned: set only by `app::lifecycle::set_note_reference_only`; an editor save keeps
- * the stored value (the editor has no control for it).
+ * Backend-owned: set only by `app::lifecycle::set_note_reference_only` and a text import that
+ * keeps its notes as reference; an editor save keeps the stored value (it has no control).
  */
 reference_only?: boolean, 
 /**

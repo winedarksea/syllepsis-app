@@ -11,6 +11,7 @@ import { showToast } from '../lib/toastStore';
 import type { NoteDto, NoteScreenMode } from '../types';
 import { ExtractSelectionDialog, type ExtractRequestFromDialog, type ExtractSelection } from './ExtractSelectionDialog';
 import { hasLifecycleLock } from './lockedDraft';
+import type { OutlineHeadingRequest } from './outlineHeadingSplitPoint';
 import { SplitDialog } from './SplitDialog';
 import type { SplitPointWithExpectedText } from './splitOffset';
 import { useRenderedBodySelection } from './useRenderedBodySelection';
@@ -55,12 +56,16 @@ export function useNoteStructureActions({
   openNote: (noteId: string) => void;
 }): {
   structureMenuItems: OverflowMenuEntry[];
+  /** The same actions for one heading of the outline; its split opens at that heading. */
+  structureMenuItemsForHeading: (heading: OutlineHeadingRequest) => OverflowMenuEntry[];
   structureDialogs: ReactNode;
   placementWarnings: string[];
   dismissPlacementWarnings: () => void;
 } {
   // Each dialog previews a snapshot of the body taken when it opened.
-  const [splitDialog, setSplitDialog] = useState<{ body: string; sourceCursorIndex: number | null } | null>(null);
+  const [splitDialog, setSplitDialog] = useState<{
+    body: string; sourceCursorIndex: number | null; requestedHeading: OutlineHeadingRequest | null;
+  } | null>(null);
   const [extractDialog, setExtractDialog] = useState<{ body: string; selection: ExtractSelection } | null>(null);
   // Ordering problems reported by a split or extract that did happen (both notes saved).
   const [placementWarnings, setPlacementWarnings] = useState<string[]>([]);
@@ -88,11 +93,12 @@ export function useNoteStructureActions({
   }, [flushPendingBody, note, onNoteRestructured, persistBeforeLeaving, reloadFromDisk, unsavedTextBlockedMessage]);
 
   /** The body (and Source cursor) the split dialog previews. */
-  const readSplitDialogSnapshot = useCallback(() => {
+  const readSplitDialogSnapshot = useCallback((requestedHeading: OutlineHeadingRequest | null = null) => {
     const textarea = rawTextareaRef.current;
     return {
       body: currentBodyRef.current,
       sourceCursorIndex: mode === 'source' && textarea ? textarea.selectionStart : null,
+      requestedHeading,
     };
   }, [currentBodyRef, mode, rawTextareaRef]);
 
@@ -129,9 +135,9 @@ export function useNoteStructureActions({
     return { original: result.source, placementWarnings: result.placement_warnings ?? [] };
   }), [openNote, runAfterSaving]);
 
-  const openSplitDialog = useCallback(() => {
+  const openSplitDialog = useCallback((requestedHeading: OutlineHeadingRequest | null = null) => {
     flushPendingBody();
-    setSplitDialog(readSplitDialogSnapshot());
+    setSplitDialog(readSplitDialogSnapshot(requestedHeading));
   }, [flushPendingBody, readSplitDialogSnapshot]);
 
   const openExtractDialog = useCallback(() => {
@@ -153,16 +159,24 @@ export function useNoteStructureActions({
   }, [currentBodyRef, flushPendingBody, mode, rawTextareaRef, renderedSelectionText]);
 
   const disabledReason = structureActionDisabledReason(note);
+  const extractMenuItem = useMemo<OverflowMenuEntry>(() => ({
+    key: 'extract', icon: 'output', label: 'Extract selection', onSelect: openExtractDialog, disabled: disabledReason !== null,
+    title: disabledReason ?? 'Move the selected text to a new note, leaving a link here',
+  }), [disabledReason, openExtractDialog]);
   const structureMenuItems = useMemo<OverflowMenuEntry[]>(() => [
     {
-      key: 'split', icon: 'call_split', label: 'Split', onSelect: openSplitDialog, disabled: disabledReason !== null,
+      key: 'split', icon: 'call_split', label: 'Split', onSelect: () => openSplitDialog(), disabled: disabledReason !== null,
       title: disabledReason ?? (mode === 'source' ? 'Split this note at the cursor or before a heading' : 'Split this note before a heading'),
     },
+    extractMenuItem,
+  ], [disabledReason, extractMenuItem, mode, openSplitDialog]);
+  const structureMenuItemsForHeading = useCallback((heading: OutlineHeadingRequest): OverflowMenuEntry[] => [
     {
-      key: 'extract', icon: 'output', label: 'Extract selection', onSelect: openExtractDialog, disabled: disabledReason !== null,
-      title: disabledReason ?? 'Move the selected text to a new note, leaving a link here',
+      key: 'split-before-heading', icon: 'call_split', label: 'Split before this heading…',
+      onSelect: () => openSplitDialog(heading), disabled: disabledReason !== null, title: disabledReason ?? undefined,
     },
-  ], [disabledReason, mode, openExtractDialog, openSplitDialog]);
+    extractMenuItem,
+  ], [disabledReason, extractMenuItem, openSplitDialog]);
 
   const structureDialogs = (
     <>
@@ -170,6 +184,7 @@ export function useNoteStructureActions({
         <SplitDialog
           body={splitDialog.body}
           sourceCursorIndex={splitDialog.sourceCursorIndex}
+          requestedHeading={splitDialog.requestedHeading}
           loadHeadingSplitPoints={loadHeadingSplitPoints}
           onClose={() => setSplitDialog(null)}
           onSplit={handleSplit}
@@ -189,6 +204,7 @@ export function useNoteStructureActions({
 
   return {
     structureMenuItems,
+    structureMenuItemsForHeading,
     structureDialogs,
     placementWarnings,
     dismissPlacementWarnings,

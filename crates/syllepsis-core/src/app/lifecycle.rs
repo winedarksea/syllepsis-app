@@ -23,6 +23,7 @@ use crate::storage::{Book, NoteStore};
 
 mod category_flags;
 mod confirmation_delay;
+mod deletion_records;
 mod image_object_deletion;
 mod trash_purge;
 pub use category_flags::{
@@ -34,6 +35,9 @@ pub(crate) use confirmation_delay::put_lock_in_force;
 pub use confirmation_delay::{
     cancel_unlock_request, confirmation_delay_elapses_at, finalize_due_unlock_requests,
     note_unlock_request_effective_at, set_note_lock, set_note_lock_at, unlock_request_effective_at,
+};
+pub(crate) use deletion_records::{
+    category_privacy_for_deletion, settle_records_before_note_deletion,
 };
 pub use image_object_deletion::delete_image_object_now;
 use trash_purge::{deletion_delay, purge_due_at};

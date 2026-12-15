@@ -137,9 +137,11 @@ pub async fn note_load_issues(
     with_book_on_worker(app_handle, |_, _, book| Ok(app::note_load_issues(book))).await
 }
 
-/// Create a new note, optionally inheriting categories from `inherit_from`.
+/// Create a new note, optionally inheriting categories from `inherit_from`. `options` can file it
+/// under existing categories and give it a starting body, all in the note's only write.
 #[tauri::command]
 pub fn create_note(
+    app_handle: AppHandle,
     state: State<AppState>,
     object_type: ObjectType,
     title: String,
@@ -156,8 +158,10 @@ pub fn create_note(
         )
         .map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_note(book, created.id.clone(), false);
-        // Inherited categories or a placement can withhold the new note from the start.
-        refresh_git_exclusion_after_flag_change(book)?;
+        state.invalidate_derived_caches(CacheScope::for_note_ids([created.id.as_str()]));
+        // Its categories can withhold the new note from the start. The note is saved, so a failed
+        // refresh is a notice: an error would read as "not created" and invite a second note.
+        refresh_git_exclusion_or_notify(&app_handle, book, "note created");
         Ok(created)
     })
 }

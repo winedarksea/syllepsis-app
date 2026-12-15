@@ -67,7 +67,7 @@ pub fn sync_to_local_folder(
         .sync()?;
     // A pull may have written new note files; rebuild the id index so they resolve.
     book.store.refresh()?;
-    scrub_pack_history_after_sync_pass(book, &report);
+    remove_locked_note_text_after_sync_pass(book, &report);
     Ok(report)
 }
 
@@ -108,16 +108,24 @@ pub fn forget_sync_state(book: &Book, provider: &str) -> CoreResult<ForgetSyncSt
 /// Every caller of a sync pass runs this once the pass has committed and the store has been
 /// refreshed: a device that imported a pack before a PIN lock reached it syncs back a manifest
 /// (or conflict copy) still holding the locked note's snapshot and hash, so those are cleared
-/// again here (see [`pack_manifest_privacy`](crate::app::pack_manifest_privacy)). A failure is
-/// logged, not returned: the pass's writes have committed, and the next pass that brings in a
-/// manifest or note retries.
-pub fn scrub_pack_history_after_sync_pass(book: &Book, report: &SyncReport) {
-    use crate::app::pack_manifest_privacy as privacy;
-    if !privacy::sync_pass_may_need_pack_scrub(report) {
-        return;
+/// again here (see [`pack_manifest_privacy`](crate::app::pack_manifest_privacy)). In the same way
+/// it can bring in an open question about the note, which is deleted; the next pass then deletes
+/// it on the other devices. A failure is logged, not returned: the pass's writes have committed,
+/// and the next pass that brings in such a file, or the next open of the book, retries.
+pub fn remove_locked_note_text_after_sync_pass(book: &Book, report: &SyncReport) {
+    use crate::app::{open_questions, pack_manifest_privacy};
+    if pack_manifest_privacy::sync_pass_may_need_pack_scrub(report) {
+        if let Err(error) = pack_manifest_privacy::scrub_pack_history_of_pin_locked_notes(book) {
+            tracing::warn!(%error, "scrubbing synced pack manifests of PIN-locked notes failed");
+        }
     }
-    if let Err(error) = privacy::scrub_pack_history_of_pin_locked_notes(book) {
-        tracing::warn!(%error, "scrubbing synced pack manifests of PIN-locked notes failed");
+    if open_questions::sync_pass_may_need_question_cleanup(report) {
+        if let Err(error) = open_questions::delete_open_questions_about_pin_locked_notes(book) {
+            tracing::warn!(
+                error = %crate::log_redaction::loggable(&error),
+                "deleting synced open questions about PIN-locked notes failed"
+            );
+        }
     }
 }
 

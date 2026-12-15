@@ -15,6 +15,10 @@ mod recovery;
 use serde::{Deserialize, Serialize};
 
 use crate::app::dto::NoteDto;
+use crate::app::open_questions::{
+    delete_open_questions_before_pin_lock, refuse_pin_lock_with_uncheckable_questions,
+    restore_deleted_open_questions,
+};
 use crate::crdt::select_crdt_backend;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
@@ -206,8 +210,8 @@ fn ensure_key_matches_book_keycheck(book: &Book, key: &BookKey) -> CoreResult<()
 ///
 /// **Lock** hygiene (privacy-security.md): encrypt summary+body, seal every commentary child
 /// (their bodies and merge bases are plaintext copies of this note), purge the embedding sidecar,
-/// scrub the note's snapshots from the synced pack manifests, and destroy the plaintext CRDT
-/// history by reseeding a fresh LWW document from the ciphertext.
+/// delete the open questions about it, scrub the note's snapshots from the synced pack manifests,
+/// and destroy the plaintext CRDT history by reseeding a fresh LWW document from the ciphertext.
 /// The note file is written *last*: it is the commit point, so a failure in any earlier step
 /// leaves the note plaintext and the lock can simply be retried.
 ///
@@ -236,6 +240,7 @@ pub fn set_note_pin_locked(
             )));
         }
         ensure_key_matches_book_keycheck(book, key)?;
+        refuse_pin_lock_with_uncheckable_questions(book, &note.id)?;
         pinlock::encrypt_note(&mut note, key)?;
         let sealed_commentary = commentary_hygiene::seal_commentary_children(book, &note.id, key)?;
         purge_embedding_sidecar(book, &note.id)?;
@@ -245,7 +250,13 @@ pub fn set_note_pin_locked(
         // `_packs/` syncs: its baseline snapshots of this note are plaintext copies of the body.
         crate::app::pack_manifest_privacy::scrub_pack_history_for_pin_lock(&book.root, &note.id)?;
         reseed_locked_crdt_sidecar(book, &note.id, &note.body)?;
-        book.save_note(&note)?;
+        // Plaintext that may quote this note, and synced. Deleted last before the commit point and
+        // put back if it fails: unlike the purges above, this is the user's own text.
+        let deleted_questions = delete_open_questions_before_pin_lock(book, &note.id)?;
+        if let Err(save_error) = book.save_note(&note) {
+            restore_deleted_open_questions(deleted_questions);
+            return Err(save_error);
+        }
         // After the save (the commit point): a failed purge leaves a locked note whose stale rows
         // the next prune removes, never a plaintext note missing from the index.
         crate::app::search::purge_note_from_index(book, &note.id)?;

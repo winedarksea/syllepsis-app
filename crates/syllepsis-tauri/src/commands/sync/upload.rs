@@ -456,7 +456,7 @@ fn run_cloud_sync_pass(
                     book_root: book.root.clone(),
                     message,
                 });
-            syllepsis_core::app::sync::scrub_pack_history_after_sync_pass(book, &report);
+            syllepsis_core::app::sync::remove_locked_note_text_after_sync_pass(book, &report);
             // A pass can change categories, config and many notes at once.
             state.local_ai.invalidate_cached_books();
             let _ = state.local_ai.enqueue_all_stale(book, false);

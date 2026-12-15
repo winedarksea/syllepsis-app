@@ -1,6 +1,9 @@
 // The rail's Related list: notes near this one, each with the reason it is listed (a shared
-// category or similar meaning). A row opens a peek, so a glance does not lose the writer's place.
+// category or similar meaning). A row opens a peek, so a glance does not lose the writer's place, and
+// can be collected; the collected notes button follows the list.
 
+import { CollectToggle } from '../../collected/CollectToggle';
+import { CollectedNotesButton } from '../../collected/CollectedNotesButton';
 import { useRelatedNotes } from '../../components/useRelatedNotes';
 import { displayTitle } from '../../lib/utils';
 import type { SecondaryLoadQueue } from '../useDeferredNoteSecondaryLoads';
@@ -18,7 +21,7 @@ interface Props {
 
 export function EditorRailRelated({ noteId, noteCategories, secondaryLoadQueue, onPeek }: Props) {
   const { loading, related } = useRelatedNotes(noteId, secondaryLoadQueue);
-  return (
+  return <>
     <EditorRailSection sectionId="related" count={loading ? undefined : related.length}>
       {loading ? (
         <p className="editor-rail-empty" role="status">Finding related notes…</p>
@@ -30,7 +33,7 @@ export function EditorRailRelated({ noteId, noteCategories, secondaryLoadQueue, 
             const title = displayTitle(relatedNote.title, relatedNote.summary);
             const reason = relatedNoteReason(relatedNote, noteCategories);
             return (
-              <li key={relatedNote.note_id}>
+              <li key={relatedNote.note_id} className="editor-rail-collectable">
                 <button
                   type="button"
                   className="editor-rail-row"
@@ -40,11 +43,14 @@ export function EditorRailRelated({ noteId, noteCategories, secondaryLoadQueue, 
                   <span className="editor-rail-row-title">{title}</span>
                   <span className="editor-rail-row-meta">{reason}</span>
                 </button>
+                <CollectToggle request={{ noteId: relatedNote.note_id, origin: 'related' }} subject={title} />
               </li>
             );
           })}
         </ul>
       )}
     </EditorRailSection>
-  );
+    {/* Outside the section, so folding it does not hide the list the writer is building. */}
+    <CollectedNotesButton />
+  </>;
 }

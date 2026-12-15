@@ -2,12 +2,13 @@
 // edited hit shows its new title at once. The snippet stays as held: only the search knows which
 // passage matched, and the silent revalidation (the book changed) replaces it.
 
+import { withoutHiddenMarkup } from '../../lib/hiddenMarkup';
 import { stripMarkdownLine } from '../../lib/utils';
 import type { NoteDto, SearchResults } from '../../types';
 
 /** First plain-text body line, the frontend twin of the backend's SearchHit.first_line. */
 function firstPlainTextLine(body: string): string {
-  for (const line of body.split('\n')) {
+  for (const line of withoutHiddenMarkup(body).split('\n')) {
     const stripped = stripMarkdownLine(line);
     if (stripped) return stripped;
   }

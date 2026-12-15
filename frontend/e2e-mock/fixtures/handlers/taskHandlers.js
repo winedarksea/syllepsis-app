@@ -1,17 +1,14 @@
 // Tasks: task_list, completion_log and set_note_workflow_status, mirroring core's app::tasks
 // (entry.rs, completion_log.rs, status_dates.rs). The mock book has no hidden notes, so every
 // live note passes the visibility filter.
+import { checklistSummary } from '../checklist.js';
 import { buildMockBookConfig } from './bookConfig.js';
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 // core NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS
 const TITLE_FALLBACK_MAX_CHARS = 120;
-// Same shapes as core's LEADING_LINE_MARKUP_RE and CHECKLIST_ITEM_RE (no code masking: the
-// fixture bodies have no checklist examples inside code).
+// Same shape as core's LEADING_LINE_MARKUP_RE.
 const LEADING_LINE_MARKUP = /^(?:#{1,6}\s+|[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[.\](?:\s+|$))?)/;
-const CHECKLIST_ITEM = /^[\s>]*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s|$)/;
-const DONE_MARKERS = new Set(['x', 'X']);
-const COUNTED_OPEN_MARKERS = new Set([' ', '/', '?', '>']);
 
 const nowIso = () => new Date().toISOString();
 export const isFinishedStatus = (status) => status === 'done' || status === 'cancelled';
@@ -29,16 +26,6 @@ function taskTitle(note) {
   return Array.from(firstLine ?? '').slice(0, TITLE_FALLBACK_MAX_CHARS).join('');
 }
 
-function checklistProgress(body) {
-  let done = 0;
-  let total = 0;
-  for (const line of body.split('\n')) {
-    const marker = CHECKLIST_ITEM.exec(line)?.[1];
-    if (DONE_MARKERS.has(marker)) { done += 1; total += 1; } else if (COUNTED_OPEN_MARKERS.has(marker)) total += 1;
-  }
-  return total > 0 ? { done, total } : null;
-}
-
 function agedOut(status, completed, todayDate, todoArchiveDays) {
   if (!isFinishedStatus(status) || !completed) return false;
   const ageDays = Math.floor((Date.parse(todayDate) - Date.parse(completed)) / MILLISECONDS_PER_DAY);
@@ -48,6 +35,8 @@ function agedOut(status, completed, todayDate, todoArchiveDays) {
 export function taskEntryFromNote(note, todayDate, todoArchiveDays) {
   const { dates, classification, status } = note.metadata;
   const completed = dates.completed?.date ?? null;
+  const checklist = note.pin_locked ? null : checklistSummary(note.body);
+  const handoff = note.pin_locked ? undefined : note.metadata.handoff;
   return {
     id: note.id,
     title: taskTitle(note),
@@ -61,7 +50,10 @@ export function taskEntryFromNote(note, todayDate, todoArchiveDays) {
     due: dates.due?.date ?? null,
     completed,
     updated: dates.updated,
-    progress: note.pin_locked ? null : checklistProgress(note.body),
+    progress: checklist && { done: checklist.done, total: checklist.total },
+    next_open_item: checklist?.next_open_item ?? null,
+    handoff: handoff?.handed_off_to?.at(-1) ?? null,
+    continues: handoff?.continues ?? null,
     aged_out: agedOut(status, completed, todayDate, todoArchiveDays),
   };
 }
@@ -90,16 +82,26 @@ function completionLog(tasks) {
   return log;
 }
 
+/**
+ * core tasks::status_dates::record_reopening_of_finished_task: a task leaving Done/Cancelled loses
+ * its completion day, and its latest handoff record is marked as reopened after.
+ */
+export function recordReopeningOfFinishedTask(previousStatus, metadata) {
+  if (!isFinishedStatus(previousStatus) || isFinishedStatus(metadata.status)) return metadata;
+  const dates = { ...metadata.dates };
+  delete dates.completed;
+  const records = metadata.handoff?.handed_off_to ?? [];
+  if (records.length === 0) return { ...metadata, dates };
+  const handed_off_to = [...records.slice(0, -1), { ...records.at(-1), reopened: true }];
+  return { ...metadata, dates, handoff: { ...metadata.handoff, handed_off_to } };
+}
+
 /** core tasks::status_dates::apply_workflow_status_change. */
 export function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
   const dates = { ...metadata.dates, updated: nowIso() };
   if (nextStatus === 'active' && !dates.started) dates.started = { date: todayDate };
-  if (isFinishedStatus(nextStatus)) {
-    if (!dates.completed) dates.completed = { date: todayDate };
-  } else if (isFinishedStatus(metadata.status)) {
-    delete dates.completed;
-  }
-  return { ...metadata, status: nextStatus || undefined, dates };
+  if (isFinishedStatus(nextStatus) && !dates.completed) dates.completed = { date: todayDate };
+  return recordReopeningOfFinishedTask(metadata.status, { ...metadata, status: nextStatus || undefined, dates });
 }
 
 export function taskHandlers(state) {

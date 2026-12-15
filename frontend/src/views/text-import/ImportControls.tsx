@@ -2,12 +2,14 @@ import type { Category, NoteDto, PluginDescriptor, TextImportOptions, TextImport
 import { Icon } from '../../components/Icon';
 import type { ImportPrimaryAction } from './importPreviewBasis';
 import { ImportAsSourceFields } from './ImportAsSourceFields';
-import type { ImportSourceChoice } from './importSourceChoice';
+import { ImportKeepAsReferenceField } from './ImportKeepAsReferenceField';
+import { SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON, type ImportSourceChoice } from './importSourceChoice';
 
 export const TEXT_SOURCE = 'text';
 /** Shown in place of the Source picker when text is the only runnable source. */
 export const TEXT_ONLY_SOURCE_LABEL = 'Paste text or open a .txt or .md file';
 const SOURCE_CAPTION_ID = 'ti-source-caption';
+const PLACEMENT_LOCK_REASON_ID = 'ti-placement-lock-reason';
 
 const SPLIT_MODES: { value: TextImportSplitMode; label: string }[] = [
   { value: 'smart', label: 'Smart blocks' },
@@ -40,6 +42,8 @@ interface ImportControlsProps {
   notes: NoteDto[];
   sourceChoice: ImportSourceChoice;
   onSourceChoiceChange: (choice: ImportSourceChoice) => void;
+  keepAsReference: boolean;
+  onKeepAsReferenceChange: (keepAsReference: boolean) => void;
   busy: boolean;
   onPreview: () => void;
   commitDisabled: boolean;
@@ -57,8 +61,15 @@ export function ImportControls(props: ImportControlsProps) {
     placementMode, onPlacementModeChange,
     placementCategory, onPlacementCategoryChange,
     placementNoteId, onPlacementNoteIdChange,
-    categories, notes, sourceChoice, onSourceChoiceChange, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
+    categories, notes, sourceChoice, onSourceChoiceChange,
+    keepAsReference, onKeepAsReferenceChange, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
   } = props;
+  // The rest of a part-way import must land where the saved notes did, and "Keep all as reference"
+  // counts only without a placement, so changing either would split one import. Locked while a
+  // commit runs too: it may stop part-way, and the remainder keeps what this form says then.
+  const placementLockedForRetry = sourceChoice.pendingRetry !== null;
+  const placementLockReasonId = placementLockedForRetry ? PLACEMENT_LOCK_REASON_ID : undefined;
+  const placementFieldProps = { disabled: busy || placementLockedForRetry, 'aria-describedby': placementLockReasonId };
   const previewButtonClass = primaryAction === 'preview' ? 'btn btn--primary' : 'btn';
 
   return (
@@ -123,7 +134,7 @@ export function ImportControls(props: ImportControlsProps) {
 
         <label className="ti-field">
           <span>Placement</span>
-          <select value={placementMode} onChange={(event) => onPlacementModeChange(event.target.value as PlacementMode)}>
+          <select {...placementFieldProps} value={placementMode} onChange={(event) => onPlacementModeChange(event.target.value as PlacementMode)}>
             <option value="unsorted">Not in book, or detected sections</option>
             <option value="category">Start in category</option>
             <option value="after_note">After existing note</option>
@@ -133,7 +144,7 @@ export function ImportControls(props: ImportControlsProps) {
         {placementMode === 'category' && (
           <label className="ti-field">
             <span>Category</span>
-            <select value={placementCategory} onChange={(event) => onPlacementCategoryChange(event.target.value)}>
+            <select {...placementFieldProps} value={placementCategory} onChange={(event) => onPlacementCategoryChange(event.target.value)}>
               <option value="">Choose category</option>
               {categories.map((category) => (
                 <option key={category.name} value={category.name}>#{category.name}</option>
@@ -145,7 +156,7 @@ export function ImportControls(props: ImportControlsProps) {
         {placementMode === 'after_note' && (
           <label className="ti-field">
             <span>Previous note</span>
-            <select value={placementNoteId} onChange={(event) => onPlacementNoteIdChange(event.target.value)}>
+            <select {...placementFieldProps} value={placementNoteId} onChange={(event) => onPlacementNoteIdChange(event.target.value)}>
               <option value="">Choose note</option>
               {notes.map((note) => (
                 <option key={note.id} value={note.id}>{note.title || note.id}</option>
@@ -154,6 +165,14 @@ export function ImportControls(props: ImportControlsProps) {
           </label>
         )}
       </div>
+      {placementLockedForRetry && (
+        <p className="ti-source-choice-hint" id={PLACEMENT_LOCK_REASON_ID}>{SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON}</p>
+      )}
+
+      <ImportKeepAsReferenceField
+        keepAsReference={keepAsReference} onChange={onKeepAsReferenceChange} placementMode={placementMode}
+        noteCount={commitCount} lockReasonId={placementLockReasonId} disabled={busy}
+      />
 
       {options.split_mode === 'outline' ? (
         <div className="ti-outline-options">

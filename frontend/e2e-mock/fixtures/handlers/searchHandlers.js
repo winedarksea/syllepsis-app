@@ -142,6 +142,5 @@ export function searchHandlers(state) {
     prepare_search: null,
     search_across_books: [],
     related_notes: ({ id }) => relatedNotes(state.liveNotes(), id),
-    overlap_candidates: [],
   };
 }

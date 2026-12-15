@@ -59,6 +59,7 @@ export function ImportPreviewHeader({
 /** The section index and preview-wide warnings, at the top of the scrolling list. */
 export function ImportPreviewSections({ preview, sections, onJumpToSection }: {
   preview: TextImportPreview;
+  /** Empty when the preview is grouped: its group list is the index. */
   sections: ImportPreviewSection[];
   onJumpToSection: (section: ImportPreviewSection) => void;
 }) {

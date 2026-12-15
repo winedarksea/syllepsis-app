@@ -5,16 +5,23 @@
   flex-shrink: 0;
 }
 
+/* The collected notes button sits at the end of the bar. */
+.rc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.rc-bar[hidden] {
+  display: none;
+}
+
 .rc-label {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
-}
-
-.rc-toggle {
-  margin-bottom: var(--sp-2);
 }
 
 .rc-chevron {
@@ -33,11 +40,27 @@
   display: flex;
   gap: var(--sp-3);
   overflow-x: auto;
+  margin-block-start: var(--sp-2);
   padding-bottom: var(--sp-1);
 }
 
-.rc-card {
+/* Holds the card and, beside (not inside) its button, the collect control. */
+.rc-card-slot {
+  position: relative;
+  display: flex;
   flex: 0 0 200px;
+}
+
+.rc-card-collect {
+  position: absolute;
+  inset-block-end: var(--sp-1);
+  inset-inline-end: var(--sp-1);
+}
+
+.rc-card {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
   text-align: left;
   background: var(--color-bg);
   border: 1px solid var(--color-divider);
@@ -73,8 +96,16 @@
 .rc-card-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: var(--sp-2);
+  gap: var(--sp-2);
+  margin-top: auto;
+  padding-top: var(--sp-2);
+}
+
+/* Room for the finger-sized collect control, so it does not cover the summary. */
+@media (pointer: coarse) {
+  .rc-card-foot {
+    min-block-size: var(--touch-target-min);
+  }
 }
 
 .rc-sim {

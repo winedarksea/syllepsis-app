@@ -25,3 +25,15 @@ test('a scripted duplicate queue holds distinct pairs, best first, and Keep both
   assert.equal(remaining.length, SCRIPTED_PAIR_COUNT - 1);
   assert.ok(!remaining.some((pair) => pair.a_id === queue[3].a_id && pair.b_id === queue[3].b_id));
 });
+
+test('mock overlap names the note that holds all of another, with byte ranges into both bodies', async () => {
+  const { call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
+  await ready;
+  const create = (title: string, body: string) => call('create_note', { objectType: 'note', title, options: { body } });
+  const held = await create('Held', 'Level the arc once.');
+  const holding = await create('Holding', 'Día uno. Level the arc once. Then stop.');
+  const [candidate] = await call('overlap_candidates', { id: held.id });
+  assert.deepEqual([candidate.note_id, candidate.direction], [holding.id, 'query_in_candidate']);
+  assert.deepEqual(candidate.matches[0].ranges, [{ byte_start: 0, byte_end: 19 }, { byte_start: 10, byte_end: 29 }]);
+  assert.deepEqual(await call('overlap_candidates', { id: holding.id }), []);
+});

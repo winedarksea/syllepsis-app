@@ -1,3 +1,5 @@
+import { withoutHiddenMarkup } from './hiddenMarkup';
+
 const PLACEHOLDER_TITLES = new Set(['New Note', 'New Title']);
 /** What displayTitle shows when neither title, summary nor body yields one. */
 export const UNTITLED_DISPLAY_TITLE = '(untitled)';
@@ -22,7 +24,7 @@ export function truncateWithEllipsis(text: string, maxChars: number): string {
   return text.length > maxChars ? text.slice(0, maxChars) + '…' : text;
 }
 
-function isPlaceholderTitle(title: string): boolean {
+export function isPlaceholderTitle(title: string): boolean {
   return !title || PLACEHOLDER_TITLES.has(title);
 }
 
@@ -70,14 +72,16 @@ export function markdownToPlainPreview(text: string | null | undefined): string 
   return truncateWithEllipsis(plainTextOfLines((text ?? '').split('\n')), PREVIEW_TEXT_MAX_CHARS);
 }
 
+/** The stored title as it is, or one borrowed from the summary or body. A borrowed title never
+ * holds text the rendered note hides (comments, cloze answers). */
 export function displayTitle(title: string, summary?: string, body?: string): string {
   if (!isPlaceholderTitle(title)) return title;
   if (summary) {
-    const line = summary.split('\n')[0].trim();
+    const line = withoutHiddenMarkup(summary).split('\n')[0].trim();
     if (line) return truncateWithEllipsis(line, DERIVED_TITLE_MAX_CHARS);
   }
   if (body) {
-    const lines = body.split('\n');
+    const lines = withoutHiddenMarkup(body).split('\n');
     const index = firstNonEmptyLineIndex(lines);
     const stripped = index === -1 ? '' : stripMarkdownLine(lines[index]);
     if (stripped) return truncateWithEllipsis(stripped, DERIVED_TITLE_MAX_CHARS);
@@ -101,8 +105,8 @@ function linesAfterFirstNonEmpty(lines: string[]): string[] {
  * show twice. Undefined when nothing is left.
  */
 export function derivePreviewText(title: string, summary?: string, body?: string): string | undefined {
-  const summaryLines = (summary ?? '').split('\n');
-  const bodyLines = (body ?? '').split('\n');
+  const summaryLines = withoutHiddenMarkup(summary ?? '').split('\n');
+  const bodyLines = withoutHiddenMarkup(body ?? '').split('\n');
   const summaryHasText = firstNonEmptyLineIndex(summaryLines) !== -1;
   let candidateSources: string[][];
   if (!isPlaceholderTitle(title)) {

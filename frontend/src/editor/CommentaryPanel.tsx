@@ -5,7 +5,9 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import type { CommentaryReviewWarning, CommentarySummary, NoteDto } from '../types';
-import { commentaryPanelTitle } from '../lib/noteSource';
+import {
+  FACT_CHECK_STALE_BADGE, factCheckDateText, factCheckFreshness, factCheckFreshnessNotice, isFactCheckOfNote, useTextSha256,
+} from './factCheckFreshness';
 import { CommentaryEmptyState, type CommentaryFactCheckProps } from './rail/CommentaryEmptyState';
 
 const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
@@ -23,6 +25,9 @@ interface Props extends CommentaryFactCheckProps {
   /** In the editor rail beside the note, rather than a panel over it (narrow screens). */
   docked?: boolean;
   currentBody: string;
+  /** What a fact-check of the note is compared with: the stored body until the writer edits it
+   *  (`currentBody` may be a re-export of it); null when there is nothing to compare. */
+  textForFactCheck: string | null;
   focusId?: string | null;
   onClose: () => void;
   onApplied: (note: NoteDto) => void;
@@ -93,6 +98,7 @@ function unlockAtMs(item: CommentarySummary, unlockDelayHours: number): number {
 export function CommentaryPanel({
   note,
   currentBody,
+  textForFactCheck,
   focusId,
   onClose,
   onApplied,
@@ -155,6 +161,7 @@ export function CommentaryPanel({
   }, [items, lockMode]);
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
+  const currentTextSha256 = useTextSha256(textForFactCheck, items.some(isFactCheckOfNote));
   const closeDetail = useCallback(() => setSelectedId(null), []);
   const groups = useMemo(() => {
     const grouped: Record<'Proposals' | 'Feedback' | 'Pinned', CommentarySummary[]> = {
@@ -285,13 +292,12 @@ export function CommentaryPanel({
   }
 
   const gate = selected ? applyGate(selected) : { allowed: false, reason: null };
-  const panelTitle = commentaryPanelTitle(note);
 
   return (
     <>
-      <aside className={`commentary-panel${docked ? ' commentary-panel--docked' : ''}`} aria-label={panelTitle}>
+      <aside className={`commentary-panel${docked ? ' commentary-panel--docked' : ''}`} aria-label="Commentary">
         <div className="commentary-panel-header">
-          <span>{panelTitle}</span>
+          <span>Commentary</span>
           <button onClick={onClose} title="Close commentary">
             <Icon name="close" size={16} />
           </button>
@@ -309,7 +315,10 @@ export function CommentaryPanel({
             <section key={group} className="commentary-group">
               <h3>{group}</h3>
               {groups[group].map((item) => {
-                const badge = lockBadge(item);
+                const checkOfNote = isFactCheckOfNote(item);
+                const badge = checkOfNote && factCheckFreshness(item, currentTextSha256) === 'text_changed'
+                  ? FACT_CHECK_STALE_BADGE
+                  : lockBadge(item);
                 return (
                   <button
                     key={item.id}
@@ -319,6 +328,7 @@ export function CommentaryPanel({
                     <span className="commentary-card-title">{item.title}</span>
                     <span className="commentary-card-meta">
                       {label(item.metadata.kind)} · {label(item.metadata.status)}
+                      {checkOfNote && ` · ${factCheckDateText(item)}`}
                       {badge && <span className="commentary-lock-badge">{badge}</span>}
                     </span>
                     <span className="commentary-card-body">{item.sealed ? SEALED_COMMENTARY_TEXT : item.body}</span>
@@ -387,6 +397,11 @@ export function CommentaryPanel({
             />
           ) : (
             <MarkdownRenderer markdown={selected.body} className="commentary-detail-markdown" />
+          )}
+          {isFactCheckOfNote(selected) && (
+            <div className="commentary-gate-notice">
+              {factCheckFreshnessNotice(selected, factCheckFreshness(selected, currentTextSha256))}
+            </div>
           )}
           {(selected.metadata.review_warnings ?? []).map((warning) => (
             <div key={warning} className="commentary-gate-notice">{REVIEW_WARNING_TEXT[warning]}</div>

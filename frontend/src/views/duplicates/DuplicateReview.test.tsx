@@ -95,8 +95,8 @@ describe('DuplicateReview', () => {
   it('shows both notes side by side with chapter paths and the matched passage marked in each', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair()]);
     const { container } = render(<DuplicateReview />);
-    expect(await screen.findByText('Kitchen › Wiring')).toBeTruthy();
-    expect(screen.getByText('not in book')).toBeTruthy();
+    expect(await screen.findByText(/Kitchen › Wiring/)).toBeTruthy();
+    expect(screen.getByText(/not in book/)).toBeTruthy();
     await waitFor(() => expect(container.querySelectorAll('mark.dr-match')).toHaveLength(2));
     for (const mark of container.querySelectorAll('mark.dr-match')) {
       expect(mark.textContent).toBe(SHORT_BODY);
@@ -115,7 +115,7 @@ describe('DuplicateReview', () => {
   it('moves with j and dismisses the selected pair with d', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), THIRD_PAIR]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     act(() => { fireEvent.keyDown(window, { key: 'j' }); });
     await screen.findByRole('button', { name: 'Third note' });
     act(() => { fireEvent.keyDown(window, { key: 'd' }); });
@@ -126,7 +126,7 @@ describe('DuplicateReview', () => {
   it('opens the merge preview with the container as target and drops pairs naming the merged source', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), SECOND_PAIR, THIRD_PAIR]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
     expect(screen.getByText('target long sources short')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Commit stub' }));
@@ -147,7 +147,7 @@ describe('DuplicateReview', () => {
   it('ignores held-key repeats for dismiss, link and merge', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), THIRD_PAIR]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     await waitFor(() => expect(mocks.overlapCandidates).toHaveBeenCalled());
     act(() => {
       fireEvent.keyDown(window, { key: 'd', repeat: true });
@@ -162,7 +162,7 @@ describe('DuplicateReview', () => {
   it('merges the non-target note even when the link direction was flipped', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair({ link_from_id: 'long' })]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
     expect(screen.getByText('target long sources short')).toBeTruthy();
   });
@@ -179,7 +179,7 @@ describe('DuplicateReview', () => {
   it('shows the queue position beside the wide list', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), THIRD_PAIR]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     expect(screen.getByText('1 of 2')).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Pairs to review' })).toBeTruthy();
   });
@@ -188,14 +188,14 @@ describe('DuplicateReview', () => {
     mocks.duplicateReviewQueue.mockRejectedValueOnce('scan failed').mockResolvedValueOnce([reviewPair()]);
     render(<DuplicateReview />);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Kitchen › Wiring')).toBeTruthy();
+    expect(await screen.findByText(/Kitchen › Wiring/)).toBeTruthy();
     expect(mocks.duplicateReviewQueue).toHaveBeenCalledTimes(2);
   });
 
   it('skips a pair to the end of the queue for the session, writing nothing', async () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), SECOND_PAIR, THIRD_PAIR]);
     render(<DuplicateReview />);
-    await screen.findByText('Kitchen › Wiring');
+    await screen.findByText(/Kitchen › Wiring/);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(await screen.findByRole('button', { name: 'Other note' })).toBeTruthy();
     const listedTitles = () => screen.getAllByRole('listitem').map((item) => item.textContent);

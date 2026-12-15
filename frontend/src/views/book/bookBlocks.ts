@@ -11,6 +11,12 @@ export type BookBlock =
   | { kind: 'heading'; key: string; headingId: string; heading: BookHeadingItem }
   | { kind: 'paragraph'; key: string; notes: BookNoteItem[] };
 
+/** A note listed under its chapter when the reader expands it in the Contents. */
+export interface BookTocNote {
+  note: BookNoteItem;
+  blockIndex: number;
+}
+
 export interface BookTocEntry {
   headingId: string;
   level: number;
@@ -19,6 +25,8 @@ export interface BookTocEntry {
   text: string;
   /** Index into `blocks`: the TOC scrolls by index because an off-screen heading is not in the DOM. */
   blockIndex: number;
+  /** Notes between this heading and the next one; a subchapter's notes belong to the subchapter. */
+  notes: BookTocNote[];
 }
 
 export interface BookLayout {
@@ -44,7 +52,7 @@ export function groupRenderItemsIntoBlocks(items: RenderItem[]): BookLayout {
       let headingId = base;
       for (let suffix = 2; usedHeadingIds.has(headingId); suffix++) headingId = `${base}-${suffix}`;
       usedHeadingIds.add(headingId);
-      tocEntries.push({ headingId, level: item.level, depth: item.depth, text: item.text, blockIndex: blocks.length });
+      tocEntries.push({ headingId, level: item.level, depth: item.depth, text: item.text, blockIndex: blocks.length, notes: [] });
       blocks.push({ kind: 'heading', key: headingId, headingId, heading: item });
       continue;
     }
@@ -55,6 +63,7 @@ export function groupRenderItemsIntoBlocks(items: RenderItem[]): BookLayout {
     } else {
       blocks.push({ kind: 'paragraph', key: `note-${item.id}`, notes: [item] });
     }
+    tocEntries[tocEntries.length - 1]?.notes.push({ note: item, blockIndex: blocks.length - 1 });
   }
 
   return { blocks, tocEntries };

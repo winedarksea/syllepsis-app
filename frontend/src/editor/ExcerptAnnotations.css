@@ -1,0 +1,43 @@
+/* The writer's side of an excerpt, on the read body's column and after its text. The font is the
+   read body's, so that `ch` gives the same measure and the two share their edges. */
+.excerpt-annotations {
+  max-inline-size: var(--prose-measure);
+  margin: var(--sp-5) auto 0;
+  padding-block-start: var(--sp-4);
+  border-block-start: var(--stroke-hairline) solid var(--color-divider);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+}
+
+.excerpt-annotations__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.excerpt-annotations__heading {
+  margin: var(--sp-5) 0 var(--sp-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.excerpt-annotations__list {
+  --list-gutter: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  border: var(--stroke-hairline) solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  list-style: none;
+  overflow: hidden;
+}
+
+.excerpt-annotations__list + .btn {
+  margin-block-start: var(--sp-2);
+}
+
+/* Focus mode leaves only the text, as it does with the heading and the related notes. */
+.editor-container--focus .excerpt-annotations {
+  display: none;
+}

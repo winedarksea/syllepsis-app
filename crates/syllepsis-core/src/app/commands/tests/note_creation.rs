@@ -89,11 +89,125 @@ fn create_note_options_can_make_note_vanish() {
         CreateNoteOptions {
             vanishing: true,
             vanish_days: Some(7),
-            classification: None,
+            ..CreateNoteOptions::default()
         },
     )
     .unwrap();
     assert!(note.metadata.lifecycle.vanish_at.is_some());
+}
+
+fn note_count(book: &Book) -> usize {
+    book.store.read_all_notes().unwrap().len()
+}
+
+#[test]
+fn create_with_categories_and_body_is_complete_in_its_only_write() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("analysis")).unwrap();
+    let source = create_note(&book, ObjectType::Note, "source", None).unwrap();
+    let writes = std::cell::Cell::new(0);
+
+    let created = create_note_saving_with(
+        &book,
+        ObjectType::Note,
+        "",
+        None,
+        CreateNoteOptions {
+            classification: Some(ClassificationKind::Todo),
+            categories: vec!["analysis".into(), "analysis".into()],
+            body: Some(format!(
+                "See [source](syllepsis://note/{}) #levels\n",
+                source.id
+            )),
+            ..CreateNoteOptions::default()
+        },
+        |book, note| {
+            writes.set(writes.get() + 1);
+            book.save_note(note)
+        },
+    )
+    .unwrap();
+
+    assert_eq!(writes.get(), 1);
+    assert_eq!(
+        created.categories,
+        vec!["analysis".to_string(), "levels".into()]
+    );
+    assert!(
+        created.body.starts_with("See [source]"),
+        "replaces the template"
+    );
+    assert_eq!(get_note(&book, &created.id).unwrap().body, created.body);
+    assert!(
+        book.store.read_category("levels").is_ok(),
+        "an inline tag is declared, as on an editor save"
+    );
+}
+
+#[test]
+fn create_in_an_unknown_category_is_refused_and_writes_nothing() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("analysis")).unwrap();
+    for unusable in ["renamed-away", "Analysis", "../escape", ""] {
+        let refused = create_note_with_options(
+            &book,
+            ObjectType::Note,
+            "draft",
+            None,
+            CreateNoteOptions {
+                categories: vec!["analysis".into(), unusable.into()],
+                ..CreateNoteOptions::default()
+            },
+        );
+        assert!(refused.is_err(), "{unusable:?}");
+    }
+    assert_eq!(note_count(&book), 0);
+    assert_eq!(all_categories(&book).unwrap().len(), 1);
+}
+
+#[test]
+fn failed_create_leaves_no_note_and_no_table_grid() {
+    let (dir, book) = book();
+    let failed = create_note_saving_with(
+        &book,
+        ObjectType::Table,
+        "data",
+        None,
+        CreateNoteOptions::default(),
+        |_, _| Err(CoreError::InvalidBook("disk full".into())),
+    );
+    assert!(failed.is_err());
+    assert_eq!(note_count(&book), 0);
+    let leftover_csv = std::fs::read_dir(dir.path())
+        .unwrap()
+        .any(|entry| entry.unwrap().path().extension() == Some("csv".as_ref()));
+    assert!(!leftover_csv);
+}
+
+#[test]
+fn note_created_in_a_hiding_category_is_withheld_from_its_first_write() {
+    let (_dir, book) = book();
+    let mut private = Category::new("private");
+    private.hide_tagged_notes = true;
+    private.exclude_from_publish = true;
+    create_category(&book, private).unwrap();
+
+    let created = create_note_with_options(
+        &book,
+        ObjectType::Note,
+        "diary",
+        None,
+        CreateNoteOptions {
+            categories: vec!["private".into()],
+            ..CreateNoteOptions::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(created.hidden_by_categories, vec!["private".to_string()]);
+    assert!(list_notes(&book).unwrap().is_empty());
+    let withheld = crate::app::git::privacy::git_withheld_paths(&book, "test").unwrap();
+    assert!(withheld.iter().any(|path| path.contains(&created.id)));
 }
 
 #[test]
@@ -217,4 +331,22 @@ fn shared_token_count_warns_above_the_document_token_budget() {
     assert_eq!(over.method, NoteTokenCountMethod::SharedTokenizer);
     assert!(over.warning);
     assert!(!note_token_count_from_shared_tokenizer(&words(2_048), 2_048).warning);
+}
+
+/// An error that comes after the save would invite a retry, and so a second note.
+#[cfg(unix)]
+#[test]
+fn unreadable_categories_refuse_the_create_before_the_note_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, book) = book();
+    let categories = layout::categories_dir(&book.root);
+    std::fs::create_dir_all(&categories).unwrap();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&categories, std::fs::Permissions::from_mode(mode)).unwrap()
+    };
+    set_mode(0o000);
+    let created = create_note(&book, ObjectType::Note, "plain", None);
+    set_mode(0o755);
+    assert!(created.is_err());
+    assert!(book.store.read_all_notes().unwrap().is_empty());
 }

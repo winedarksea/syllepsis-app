@@ -1,5 +1,5 @@
 // The Tasks view: every to-do and every note with a workflow status, as a Board (To-Do,
-// In progress, Done) or a List grouped by status. Data comes from `task_list` (no note bodies);
+// In progress, Done) or a List grouped by status, plus the Completion log. Data comes from `task_list` (no note bodies);
 // status changes use the metadata-only status command, so a quick change never rewrites a body.
 
 import { useId, useMemo, useState } from 'react';
@@ -14,12 +14,14 @@ import { localDateString } from '../../lib/localDate';
 import { useStore } from '../../lib/store';
 import { showErrorToast } from '../../lib/toastStore';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import type { NoteStatus } from '../../types';
+import type { NoteStatus, TaskEntry } from '../../types';
+import { CompletionLog } from '../book/CompletionLog';
 import { TaskBoard } from './TaskBoard';
+import { TaskChecklistSheet } from './TaskChecklistSheet';
 import { TaskFiltersSheet } from './TaskFiltersSheet';
 import { changedTaskFilterGroupCount } from './taskPreferences';
 import { TaskList } from './TaskList';
-import { TaskBoardTabs, TasksLayoutMenu } from './TasksHeaderControls';
+import { TaskBoardTabs, TasksLayoutMenu, type TasksViewChoice } from './TasksHeaderControls';
 import {
   filterTasks, groupTasksForBoard, groupTasksForList, taskFilterCategories, TASK_BOARD_SINGLE_COLUMN_QUERY,
   type TaskBoardColumnId,
@@ -35,11 +37,12 @@ export function TasksView() {
   const preferences = useStore((state) => state.taskPreferences);
   const setTaskPreferences = useStore((state) => state.setTaskPreferences);
   const phoneColumn = useStore((state) => state.tasksViewPosition.boardColumn);
+  const completionLogShown = useStore((state) => state.tasksViewPosition.completionLogShown);
   const setTasksViewPosition = useStore((state) => state.setTasksViewPosition);
   const openEditor = useStore((state) => state.openEditor);
   const declaredCategories = useStore((state) => state.categories);
-  const { tasks, loadError, busyTaskId, changeTaskStatus, reload } = useTaskList(preferences.scope);
-  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+  const { tasks, loadError, busyTaskId, changeTaskStatus, showChecklistProgress, reload } = useTaskList(preferences.scope);
+  const { requestStatusChange, requestFinishWithFollowUp, finishTaskDialog } = useFinishTaskFlow({
     applyStatus: changeTaskStatus,
     onFinishedWithFollowUp: reload,
   });
@@ -47,6 +50,8 @@ export function TasksView() {
   const today = localDateString();
   const singleColumn = useMediaQuery(TASK_BOARD_SINGLE_COLUMN_QUERY);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Held as opened: ticking or a reread may drop the task from the filtered list under the sheet.
+  const [checklistTask, setChecklistTask] = useState<TaskEntry | null>(null);
   const filtersSheetId = useId();
 
   const hiddenCategoryNames = useMemo(
@@ -86,10 +91,29 @@ export function TasksView() {
     const task = tasks?.find((candidate) => candidate.id === taskId);
     if (task) void requestStatusChange(finishTaskSubjectFromTaskEntry(task), status);
   };
+  const requestTaskFollowUp = (taskId: string) => {
+    const task = tasks?.find((candidate) => candidate.id === taskId);
+    if (task) void requestFinishWithFollowUp(finishTaskSubjectFromTaskEntry(task));
+  };
+  const openChecklist = (taskId: string) => {
+    setChecklistTask(tasks?.find((candidate) => candidate.id === taskId) ?? null);
+  };
+  /** The other side of a handoff; Back returns focus to the task it was opened from. */
+  const openLinkedNote = (taskId: string, linkedNoteId: string) => {
+    setTasksViewPosition({ focusedTaskId: taskId });
+    openEditor(linkedNoteId);
+  };
+  const showView = (choice: TasksViewChoice) => {
+    setTasksViewPosition({ completionLogShown: choice === 'completion_log' });
+    if (choice !== 'completion_log') setTaskPreferences({ layout: choice });
+  };
   const showPhoneColumn = (column: TaskBoardColumnId) => setTasksViewPosition({ boardColumn: column });
-  const showBoardTabs = singleColumn && preferences.layout === 'board' && tasks !== null && tasks.length > 0;
+  const showBoardTabs = !completionLogShown && singleColumn && preferences.layout === 'board' && tasks !== null && tasks.length > 0;
 
   const renderBody = () => {
+    if (completionLogShown) {
+      return <div className="tasks-view__completion-log"><CompletionLog onOpenNote={openTask} /></div>;
+    }
     if (tasks === null) {
       return loadError ? null : <p className="tasks-view__loading">Loading tasks…</p>;
     }
@@ -111,6 +135,9 @@ export function TasksView() {
           busyTaskId={busyTaskId}
           onOpenTask={openTask}
           onStatusChange={requestTaskStatusChange}
+          onFinishWithFollowUp={requestTaskFollowUp}
+          onOpenChecklist={openChecklist}
+          onOpenLinkedNote={openLinkedNote}
           attachPane={attachPane}
         />
       );
@@ -126,6 +153,9 @@ export function TasksView() {
         singleColumn={singleColumn}
         onOpenTask={openTask}
         onStatusChange={requestTaskStatusChange}
+        onFinishWithFollowUp={requestTaskFollowUp}
+        onOpenChecklist={openChecklist}
+        onOpenLinkedNote={openLinkedNote}
         attachPane={attachPane}
       />
     );
@@ -139,18 +169,24 @@ export function TasksView() {
         title="Tasks"
         toolsBesideTitle
         viewMenu={(
-          <TasksLayoutMenu layout={preferences.layout} onLayoutChange={(layout) => setTaskPreferences({ layout })} />
+          <TasksLayoutMenu
+            layout={completionLogShown ? 'completion_log' : preferences.layout}
+            onLayoutChange={showView}
+          />
         )}
         secondary={showBoardTabs
           ? <TaskBoardTabs groups={boardGroups} column={phoneColumn} onColumnChange={showPhoneColumn} />
           : undefined}
       >
-        <FiltersButton
-          activeCount={changedTaskFilterGroupCount(preferences, effectiveSelectedCategories)}
-          expanded={filtersOpen}
-          controlsId={filtersSheetId}
-          onOpen={() => setFiltersOpen(true)}
-        />
+        {/* The log lists every finished task; the filters do not apply to it. */}
+        {!completionLogShown && (
+          <FiltersButton
+            activeCount={changedTaskFilterGroupCount(preferences, effectiveSelectedCategories)}
+            expanded={filtersOpen}
+            controlsId={filtersSheetId}
+            onOpen={() => setFiltersOpen(true)}
+          />
+        )}
         <button
           type="button"
           className="btn btn--primary btn--icon tasks-view__new-task"
@@ -176,6 +212,18 @@ export function TasksView() {
       )}
       {renderBody()}
       {finishTaskDialog}
+      {checklistTask && (
+        <TaskChecklistSheet
+          key={checklistTask.id}
+          task={tasks?.find((candidate) => candidate.id === checklistTask.id) ?? checklistTask}
+          onClose={() => setChecklistTask(null)}
+          onOpenTask={() => openTask(checklistTask.id)}
+          onMarkDone={() => requestTaskStatusChange(checklistTask.id, 'done')}
+          onFinishWithFollowUp={() => requestTaskFollowUp(checklistTask.id)}
+          onChecklistRead={showChecklistProgress}
+          onTicksSettledAfterClose={reload}
+        />
+      )}
     </div>
   );
 }

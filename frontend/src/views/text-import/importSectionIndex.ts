@@ -15,11 +15,15 @@ export interface ImportPreviewSection {
   noteCount: number;
 }
 
+export function sectionLabelOf(item: EditableImportItem): string {
+  return item.category_context ? `#${item.category_context}` : NO_SECTION_LABEL;
+}
+
 /** Sections in order of first appearance; empty when the split found no headings at all. */
 export function importPreviewSections(items: readonly EditableImportItem[]): ImportPreviewSection[] {
   const sectionsByLabel = new Map<string, ImportPreviewSection>();
   items.forEach((item, position) => {
-    const label = item.category_context ? `#${item.category_context}` : NO_SECTION_LABEL;
+    const label = sectionLabelOf(item);
     const section = sectionsByLabel.get(label);
     if (section) section.noteCount += 1;
     else sectionsByLabel.set(label, { label, firstPosition: position, noteCount: 1 });

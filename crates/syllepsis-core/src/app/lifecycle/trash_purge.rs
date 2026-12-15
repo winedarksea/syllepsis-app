@@ -8,12 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::confirmation_delay::is_trashed_lock_note_awaiting_confirmation_delay;
+use super::deletion_records::{category_privacy_for_deletion, settle_records_before_note_deletion};
 use super::finalize_due_unlock_requests;
-use crate::app::merge_redirects::write_purged_merge_redirect;
-use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::model::{Note, PriorEdge, PriorRef};
-use crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals;
 use crate::sort;
 use crate::storage::{Book, NoteStore};
 
@@ -121,22 +119,9 @@ fn purge_notes_where(
         kept_back.iter().map(|note| note.id.to_string()).collect();
     kept.extend(kept_back);
     persist_bridged_priors_over_purged_notes(book, &kept, &purgeable, now)?;
-    // Only needed to record whether a merged note was private; skip the category scan otherwise.
-    let category_privacy = if purgeable
-        .iter()
-        .any(|note| note.metadata.lifecycle.merged_into.is_some())
-    {
-        Some(category_privacy_flags(book)?)
-    } else {
-        None
-    };
+    let category_privacy = category_privacy_for_deletion(book, &purgeable)?;
     for note in purgeable {
-        if let Some(category_privacy) = &category_privacy {
-            write_purged_merge_redirect(book, &note, category_privacy, now)?;
-        }
-        // Before the delete: a failure leaves the note in the trash for the next run instead of
-        // aborting the purge after a note is already gone.
-        purge_duplicate_dismissals(book, &note.id)?;
+        settle_records_before_note_deletion(book, &note, category_privacy.as_ref(), now)?;
         book.delete_note(&note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;

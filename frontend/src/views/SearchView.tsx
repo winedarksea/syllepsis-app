@@ -13,6 +13,7 @@ import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { RelatedCarousel } from '../components/RelatedCarousel';
+import { CollectedNotesBar } from '../collected/CollectedNotesButton';
 import { Icon } from '../components/Icon';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
@@ -21,6 +22,7 @@ import {
 } from './search/searchFilters';
 import { SearchFiltersDialog } from './search/SearchFiltersDialog';
 import { SearchFilterChips } from './search/SearchFilterChips';
+import { LocalSearchApiHint } from './search/LocalSearchApiHint';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
 import {
@@ -265,7 +267,9 @@ export function SearchView() {
             description={filters.allBooks
               ? 'Find notes in your other tracked books by words in their titles and text.'
               : 'Type to search across every note.'}
-          />
+          >
+            {!filters.allBooks && <LocalSearchApiHint />}
+          </EmptyState>
         )}
 
         {!filters.allBooks && requests.results && hits.length === 0 && showResultsSettled && (
@@ -295,7 +299,10 @@ export function SearchView() {
         )}
       </div>
 
-      {!filters.allBooks && highlightedHit && <RelatedCarousel noteId={highlightedHit.note_id} />}
+      {/* The carousel's bar holds the collected notes button when it is shown. */}
+      {!filters.allBooks && highlightedHit
+        ? <RelatedCarousel noteId={highlightedHit.note_id} />
+        : <CollectedNotesBar />}
     </div>
   );
 }
