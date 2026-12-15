@@ -8,6 +8,14 @@ import { recordReopeningOfFinishedTask } from './taskHandlers.js';
 
 // Matches core's list-view preview cut (NoteDto::into_body_preview) closely enough for cards.
 const LIST_BODY_PREVIEW_CHARS = 280;
+/** core starter_template_for_classification: the body of a new note that was given none. */
+const STARTER_BODY_BY_CLASSIFICATION = {
+  todo: '- [ ] ',
+  qa: 'question: \nanswer: \n',
+  quote: '> Quote text\n\nSource: \n',
+  reference: 'Author. (Year). Title. Source. URL.\n',
+  code: '```text\n\n```\n',
+};
 const CLOZE_PATTERN = /\|\|(?:c\d+::)?([^|]+)\|\|/g;
 
 const nowIso = () => new Date().toISOString();
@@ -137,7 +145,8 @@ export function noteHandlers(state) {
       const inheritedCategories = inheritFrom ? state.noteById(inheritFrom).categories : [];
       if (state.consumeInjectedFault(NOTE_WRITE_FAULTS.create)) throw new Error('mock: the note could not be created');
       const note = newBlankNote(state.nextCreatedNoteId(), objectType, title, options?.classification);
-      note.body = options?.body ?? '';
+      const starterBody = note.type === 'note' ? STARTER_BODY_BY_CLASSIFICATION[options?.classification] : undefined;
+      note.body = options?.body ?? starterBody ?? '';
       note.baseline_body = note.body;
       note.categories = [...new Set([...inheritedCategories, ...requestedCategories])];
       note.hidden_by_categories = categoriesHidingNote(state.book(), note);
@@ -178,6 +187,8 @@ export function noteHandlers(state) {
       state.trashNote(id);
       return note;
     },
+    purge_all_trash: () => ({ purged: state.purgeTrash(), unlocked: [], skipped_awaiting_confirmation_delay: [], unreadable_note_file_count: 0 }),
+    set_note_pin_locked: ({ id, locked }) => state.setNotePinLocked(id, locked),
     restore_note: ({ id }) => {
       const note = state.restoreNote(id);
       note.metadata = { ...note.metadata, lifecycle: { ...(note.metadata.lifecycle || {}), marked_for_deletion_at: null } };

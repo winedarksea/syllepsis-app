@@ -351,10 +351,15 @@ pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
     // refuses too, but by then the note's commentary would already be gone.
     book.store.refresh()?;
     book.store.indexed_note_file_path(&note_id)?;
-    // Review records go first: a failure then leaves the note intact (only those records touched),
-    // never a deleted note reported as an error.
-    crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &note_id)?;
-    crate::app::open_questions::delete_open_questions_about(book, &note_id)?;
+    let note = book.store.read_note(&note_id)?;
+    let category_privacy =
+        crate::app::lifecycle::category_privacy_for_deletion(book, std::slice::from_ref(&note))?;
+    crate::app::lifecycle::settle_records_before_note_deletion(
+        book,
+        &note,
+        category_privacy.as_ref(),
+        Utc::now(),
+    )?;
     crate::app::commentary::delete_parent_commentary_now(book, id)?;
     book.delete_note(&note_id)
 }

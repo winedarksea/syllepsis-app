@@ -10,6 +10,7 @@ export type ChecklistSummary = { done: number,
  */
 total: number, 
 /**
- * Text of the first open item that has any, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
+ * Text of the first open item that has any, without `%%comments%%` and with
+ * `||cloze||` answers masked, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
  */
 next_open_item?: string | null, };

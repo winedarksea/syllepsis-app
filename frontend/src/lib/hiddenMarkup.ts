@@ -9,9 +9,16 @@ const COMMENT_CUT_SHORT = /(^|\s)(%%|<!--)[\s\S]*$/;
 const CLOZE_SPANS = /\|\|.+?\|\|/g;
 export const MASKED_CLOZE_TEXT = '…';
 
+/** core `mask_clozes`. On whole text only: a cut can lose the closing `||`. */
+export function maskClozes(text: string): string {
+  return text.replace(CLOZE_SPANS, MASKED_CLOZE_TEXT);
+}
+
+/** `markdown` without its comments, the one a list preview was cut inside included. */
+export function withoutComments(markdown: string): string {
+  return markdown.replace(CLOSED_COMMENTS, '').replace(COMMENT_CUT_SHORT, '$1');
+}
+
 export function withoutHiddenMarkup(markdown: string): string {
-  return markdown
-    .replace(CLOSED_COMMENTS, '')
-    .replace(COMMENT_CUT_SHORT, '$1')
-    .replace(CLOZE_SPANS, MASKED_CLOZE_TEXT);
+  return maskClozes(withoutComments(markdown));
 }

@@ -62,8 +62,8 @@ export function ulidTail(noteRef: string): string {
 /**
  * Link text safe inside `[...]`: whitespace runs flattened to one space, `\`, `[`, `]` and the
  * backtick escaped. A bare backtick pairs with a later one on the line into a code span, which
- * CommonMark reads before links, so the link would be lost. Rust's `escape_note_link_text` leaves
- * backticks bare as yet, so that case is tested here and not in the shared vectors.
+ * CommonMark reads before links, so the link would be lost. Same rule as Rust's
+ * `escape_note_link_text`.
  */
 export function escapeNoteLinkText(linkText: string): string {
   return linkText.split(/\s+/).filter(Boolean).join(' ').replace(/[[\]\\`]/g, (character) => `\\${character}`);

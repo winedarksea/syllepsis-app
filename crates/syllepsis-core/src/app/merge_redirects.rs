@@ -154,6 +154,38 @@ pub(crate) fn resolve_note_redirect_through_public_merges(
     })
 }
 
+/// Every note id from `start` along its merges, `start` and purged ones included, each once, and
+/// whether the way could be followed to its end. For privacy clean-up, which must find a note
+/// anywhere on the way: unlike [`resolve_note_redirect`] it has no hop limit, and a loop simply
+/// ends it. An unreadable note or redirect stops it with the error and the ids found so far.
+pub(crate) fn notes_along_merge_redirects(
+    book: &Book,
+    start: &NoteId,
+) -> (Vec<NoteId>, CoreResult<()>) {
+    let mut found: Vec<NoteId> = Vec::new();
+    let mut next = Some(start.clone());
+    while let Some(current) = next.take() {
+        if found.iter().any(|seen| seen.same_identity(&current)) {
+            break;
+        }
+        let step = merge_target_of(book, &current);
+        found.push(current);
+        match step {
+            Ok(target) => next = target,
+            Err(error) => return (found, Err(error)),
+        }
+    }
+    (found, Ok(()))
+}
+
+/// The note `id` was merged into, read from its own file or the redirect its purge left.
+fn merge_target_of(book: &Book, id: &NoteId) -> CoreResult<Option<NoteId>> {
+    Ok(match book.store.read_note_if_exists(id)? {
+        Some(note) => note.metadata.lifecycle.merged_into,
+        None => read_purged_merge_redirect(book, id)?.map(|redirect| redirect.merged_into),
+    })
+}
+
 fn step_for_existing_note(note: &Note) -> RedirectStep {
     match &note.metadata.lifecycle.merged_into {
         Some(next) => RedirectStep::MergedNote(next.clone()),

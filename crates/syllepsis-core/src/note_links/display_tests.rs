@@ -96,3 +96,39 @@ fn mention_split_across_emphasis_and_lines_resolves_once_per_reference() {
     );
     assert_eq!(resolve_calls.len(), 2);
 }
+
+#[test]
+fn escaped_link_text_stays_literal_whether_or_not_the_link_resolves() {
+    let missing_id = "note-gone-01jh5k3q2x9y8w7v6t5s4r3q2z";
+    for title in ["` mark", "Use `x` now", "``", "[draft] `", "\\ slash"] {
+        let resolving = format!(
+            "On {} and `code` after",
+            crate::note_links::note_link_markdown(title, RESOLVED_ID, None)
+        );
+        assert_eq!(display_with_known_notes(&resolving).0, resolving);
+
+        let dead = format!(
+            "On {} and `code` after",
+            crate::note_links::note_link_markdown(title, missing_id, None)
+        );
+        let (rewritten, _) = display_with_known_notes(&dead);
+        let mut shown_text = String::new();
+        let mut code_spans = Vec::new();
+        for event in Parser::new_ext(&rewritten, Options::all()) {
+            match event {
+                Event::Text(text) => shown_text.push_str(&text),
+                Event::Code(code) => {
+                    shown_text.push_str(&code);
+                    code_spans.push(code.to_string());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            shown_text,
+            format!("On {title} and code after"),
+            "{rewritten}"
+        );
+        assert_eq!(code_spans, vec!["code"], "{rewritten}");
+    }
+}

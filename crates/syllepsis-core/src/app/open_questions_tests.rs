@@ -9,19 +9,18 @@ use crate::app::lifecycle::{
     purge_all_trash, request_deletion, restore_note, set_category_hide_tagged_notes,
     set_note_exclude_from_search, set_note_hidden,
 };
-use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::model::ObjectType;
 use crate::storage::{layout, NoteStore};
 
 const QUESTION: &str = "Did the mounting hardware change between these sessions?";
 
-fn book() -> (tempfile::TempDir, Book) {
+pub(super) fn book() -> (tempfile::TempDir, Book) {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path().join("book"), "Questions").unwrap();
     (dir, book)
 }
 
-fn note(book: &Book, title: &str) -> String {
+pub(super) fn note(book: &Book, title: &str) -> String {
     let options = CreateNoteOptions {
         body: Some(format!("{title} body\n")),
         ..CreateNoteOptions::default()
@@ -31,7 +30,7 @@ fn note(book: &Book, title: &str) -> String {
         .id
 }
 
-fn request(first: &str, second: &str) -> CreateOpenQuestionRequest {
+pub(super) fn request(first: &str, second: &str) -> CreateOpenQuestionRequest {
     CreateOpenQuestionRequest {
         first: OpenQuestionSideRequest {
             note_id: first.to_string(),
@@ -45,22 +44,22 @@ fn request(first: &str, second: &str) -> CreateOpenQuestionRequest {
     }
 }
 
-fn ask(book: &Book, first: &str, second: &str) -> OpenQuestion {
+pub(super) fn ask(book: &Book, first: &str, second: &str) -> OpenQuestion {
     create_open_question(book, request(first, second)).unwrap()
 }
 
-fn listed(book: &Book) -> Vec<OpenQuestion> {
+pub(super) fn listed(book: &Book) -> Vec<OpenQuestion> {
     list_open_questions(book).unwrap()
 }
 
-fn question_files(book: &Book) -> Vec<std::path::PathBuf> {
+pub(super) fn question_files(book: &Book) -> Vec<std::path::PathBuf> {
     match std::fs::read_dir(layout::open_questions_dir(&book.root)) {
         Ok(entries) => entries.map(|entry| entry.unwrap().path()).collect(),
         Err(_) => Vec::new(),
     }
 }
 
-fn merge(book: &Book, source: &str, target: &str) {
+pub(super) fn merge(book: &Book, source: &str, target: &str) {
     merge_notes(
         book,
         MergeNotesRequest {
@@ -182,88 +181,6 @@ fn a_question_is_withheld_when_a_category_hides_its_note() {
 }
 
 #[test]
-fn pin_locking_a_note_deletes_its_questions_and_only_those() {
-    let (_dir, book) = book();
-    let key = set_book_pin(&book, "1234", None).unwrap();
-    let (first, second, third) = (note(&book, "A"), note(&book, "B"), note(&book, "C"));
-    ask(&book, &first, &second);
-    ask(&book, &second, &third);
-    let kept = ask(&book, &third, &first);
-
-    set_note_pin_locked(&book, &second, true, &key).unwrap();
-
-    assert_eq!(question_files(&book).len(), 1);
-    assert_eq!(listed(&book), vec![kept]);
-    assert!(matches!(
-        create_open_question(&book, request(&first, &second)),
-        Err(CoreError::NotFound(_))
-    ));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_failed_pin_lock_keeps_the_questions() {
-    use std::os::unix::fs::PermissionsExt;
-    let (_dir, book) = book();
-    let key = set_book_pin(&book, "1234", None).unwrap();
-    let (first, second) = (note(&book, "A"), note(&book, "B"));
-    let asked = ask(&book, &first, &second);
-    // Sidecars and questions live in subfolders, so only the note's own write fails.
-    std::fs::create_dir_all(layout::crdt_dir(&book.root)).unwrap();
-    std::fs::create_dir_all(layout::sync_dir(&book.root)).unwrap();
-    crate::sync::actor_id_for(&book.root).unwrap();
-    let set_mode =
-        |mode| std::fs::set_permissions(&book.root, std::fs::Permissions::from_mode(mode)).unwrap();
-    set_mode(0o555);
-    let locked = set_note_pin_locked(&book, &second, true, &key);
-    set_mode(0o755);
-
-    assert!(locked.is_err());
-    assert_eq!(listed(&book), vec![asked]);
-}
-
-#[test]
-fn a_question_synced_in_about_a_locked_note_is_never_shown_and_then_removed() {
-    let (_dir, book) = book();
-    let key = set_book_pin(&book, "1234", None).unwrap();
-    let (first, second) = (note(&book, "A"), note(&book, "B"));
-    ask(&book, &first, &second);
-    let path = question_files(&book).remove(0);
-    let bytes = std::fs::read(&path).unwrap();
-    set_note_pin_locked(&book, &second, true, &key).unwrap();
-    // Another device still had the question and its copy wins over the deletion.
-    std::fs::write(&path, bytes).unwrap();
-
-    assert!(listed(&book).is_empty());
-    assert_eq!(
-        delete_open_questions_about_pin_locked_notes(&book).unwrap(),
-        1
-    );
-    assert!(question_files(&book).is_empty());
-}
-
-#[test]
-fn purging_or_deleting_a_note_deletes_its_questions() {
-    let (_dir, book) = book();
-    let (first, second, third) = (note(&book, "A"), note(&book, "B"), note(&book, "C"));
-    ask(&book, &first, &second);
-    ask(&book, &second, &third);
-    ask(&book, &first, &third);
-
-    request_deletion(&book, &second).unwrap();
-    assert_eq!(
-        question_files(&book).len(),
-        3,
-        "kept while it can be restored"
-    );
-    purge_all_trash(&book).unwrap();
-    assert_eq!(question_files(&book).len(), 1);
-
-    delete_note(&book, &third).unwrap();
-    assert!(question_files(&book).is_empty());
-}
-
-#[test]
 fn a_question_follows_its_note_through_a_merge_and_the_purge_of_the_merged_note() {
     let (_dir, book) = book();
     let (first, second, target) = (note(&book, "A"), note(&book, "B"), note(&book, "Target"));
@@ -313,23 +230,6 @@ fn a_merge_out_of_a_private_note_does_not_reveal_where_its_text_went() {
     assert!(listed(&book).is_empty());
     purge_all_trash(&book).unwrap();
     assert!(question_files(&book).is_empty(), "it could never be shown");
-}
-
-#[test]
-fn damaged_files_are_skipped_but_still_removed_when_they_name_a_locked_note() {
-    let (_dir, book) = book();
-    let key = set_book_pin(&book, "1234", None).unwrap();
-    let (first, second) = (note(&book, "A"), note(&book, "B"));
-    let asked = ask(&book, &first, &second);
-    let directory = layout::open_questions_dir(&book.root);
-    let damaged = directory.join("01jf0000000000000000000009.json");
-    std::fs::write(&damaged, format!("{{ \"notes\": \"{second}\", \"tex")).unwrap();
-    let unrelated = directory.join("notes.txt");
-    std::fs::write(&unrelated, "nothing to see").unwrap();
-    assert_eq!(listed(&book), vec![asked]);
-
-    set_note_pin_locked(&book, &second, true, &key).unwrap();
-    assert_eq!(question_files(&book), vec![unrelated]);
 }
 
 #[test]

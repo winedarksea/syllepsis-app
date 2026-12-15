@@ -4,6 +4,7 @@
 import { buildHouseNotesBook } from './books/houseNotesBook.js';
 import { buildDuplicateReviewQueue } from './duplicateReviewQueue.js';
 import { buildSoundLocalizationBook } from './books/soundLocalizationBook.js';
+import { installNoteLifecycleEffects } from './noteLifecycleEffects.js';
 import { installNoteLinkResolution } from './noteLinkResolution.js';
 
 const FIXTURE_BOOK_BUILDERS = [buildHouseNotesBook, buildSoundLocalizationBook];
@@ -141,5 +142,6 @@ export function createMockBackendState() {
     },
   };
   installNoteLinkResolution(state);
+  installNoteLifecycleEffects(state);
   return state;
 }

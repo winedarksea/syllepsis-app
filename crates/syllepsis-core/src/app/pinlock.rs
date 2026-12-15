@@ -15,7 +15,10 @@ mod recovery;
 use serde::{Deserialize, Serialize};
 
 use crate::app::dto::NoteDto;
-use crate::app::open_questions::{delete_open_questions_about, restore_deleted_open_questions};
+use crate::app::open_questions::{
+    delete_open_questions_before_pin_lock, refuse_pin_lock_with_uncheckable_questions,
+    restore_deleted_open_questions,
+};
 use crate::crdt::select_crdt_backend;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
@@ -237,6 +240,7 @@ pub fn set_note_pin_locked(
             )));
         }
         ensure_key_matches_book_keycheck(book, key)?;
+        refuse_pin_lock_with_uncheckable_questions(book, &note.id)?;
         pinlock::encrypt_note(&mut note, key)?;
         let sealed_commentary = commentary_hygiene::seal_commentary_children(book, &note.id, key)?;
         purge_embedding_sidecar(book, &note.id)?;
@@ -248,7 +252,7 @@ pub fn set_note_pin_locked(
         reseed_locked_crdt_sidecar(book, &note.id, &note.body)?;
         // Plaintext that may quote this note, and synced. Deleted last before the commit point and
         // put back if it fails: unlike the purges above, this is the user's own text.
-        let deleted_questions = delete_open_questions_about(book, &note.id)?;
+        let deleted_questions = delete_open_questions_before_pin_lock(book, &note.id)?;
         if let Err(save_error) = book.save_note(&note) {
             restore_deleted_open_questions(deleted_questions);
             return Err(save_error);

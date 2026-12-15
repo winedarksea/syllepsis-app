@@ -44,6 +44,35 @@ fn tick(book: &Book, id: &str, index: usize, checked: bool) -> SavedChecklistIte
     }
 }
 
+/// The index names the visible items, so a comment above them cannot shift a tick.
+#[test]
+fn an_item_inside_a_comment_has_no_index_and_is_never_ticked() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Ticks").unwrap();
+    let options = crate::app::commands::CreateNoteOptions {
+        body: Some("%%é\n- [ ] private\n%%\n- [ ] one\n- [ ] two %%note%%\n".to_string()),
+        ..Default::default()
+    };
+    let note = crate::app::commands::create_note_with_options(
+        &book,
+        crate::model::ObjectType::Note,
+        "Task",
+        None,
+        options,
+    )
+    .unwrap();
+    let read = note_checklist(&book, &note.id).unwrap();
+    assert_eq!(read.items.len(), 2);
+    let outcome = set_checklist_item_checked(&book, &note.id, 1, true, &read.revision).unwrap();
+    let SetChecklistItemOutcome::Saved(saved) = outcome else {
+        panic!("the checklist had not changed");
+    };
+    assert_eq!(
+        saved.note.body,
+        "%%é\n- [ ] private\n%%\n- [ ] one\n- [x] two %%note%%\n"
+    );
+}
+
 #[test]
 fn ticking_changes_only_the_indexed_item_among_identical_labels() {
     let (_dir, book) = book();

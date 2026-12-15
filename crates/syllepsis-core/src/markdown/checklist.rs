@@ -3,7 +3,8 @@
 //! Items use the shared checkbox vocabulary ([`status_from_checkbox_marker`]), so `[/]`, `[?]`
 //! and `[>]` count as open work alongside `[ ]`. Cancelled items (`[-]`) are dropped work, not
 //! outstanding work, so they count toward neither side: a list whose only open item was cancelled
-//! reads as finished. Items inside fenced code or inline code are examples, not tasks.
+//! reads as finished. Items inside code (fenced, indented or inline) are examples, not tasks, and
+//! items inside a `%%comment%%` are not part of the visible note.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -11,7 +12,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::dialect::mask_code_regions;
+use super::dialect::{
+    blank_comments, mask_clozes, mask_code_regions_and_indented_code, MASKED_CLOZE_PREVIEW_TEXT,
+};
 use crate::model::metadata::status_from_checkbox_marker;
 use crate::model::NoteStatus;
 
@@ -48,7 +51,8 @@ pub struct ChecklistSummary {
     pub done: u32,
     /// Counted items; cancelled ones are left out (see [`ChecklistProgress`]).
     pub total: u32,
-    /// Text of the first open item that has any, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
+    /// Text of the first open item that has any, without `%%comments%%` and with
+    /// `||cloze||` answers masked, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub next_open_item: Option<String>,
 }
@@ -66,6 +70,7 @@ impl ChecklistSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChecklistItem {
     pub status: NoteStatus,
+    /// As written, `%%comments%%` on the item's own line included.
     pub text: String,
 }
 
@@ -82,9 +87,12 @@ impl ChecklistItem {
 pub struct LocatedChecklistItem {
     pub item: ChecklistItem,
     pub marker_range: Range<usize>,
+    /// The item's text for a preview: without comments, cloze answers masked. Masked here, on the
+    /// whole text, because a cut can lose the closing `||` and leave the answer readable.
+    visible_text: String,
 }
 
-/// Every checklist item in `body` outside fenced code and inline code, in document order.
+/// Every checklist item in `body` outside code and comments, in document order.
 pub fn checklist_items(body: &str) -> Vec<ChecklistItem> {
     located_checklist_items(body)
         .into_iter()
@@ -99,13 +107,23 @@ pub fn located_checklist_items(body: &str) -> Vec<LocatedChecklistItem> {
     if !body.lines().any(|line| CHECKLIST_ITEM_RE.is_match(line)) {
         return Vec::new();
     }
-    let masked_body = mask_code_regions(body);
+    // Comments go first, as in rendering, so a fence inside one opens no code block.
+    let visible_body = blank_comments(body);
+    let masked_body = mask_code_regions_and_indented_code(&visible_body);
     let mut items = Vec::new();
     let mut line_start = 0;
-    // Masking keeps newlines, so masked and original lines pair up. A matched item prefix holds
-    // no masked character (the mask is not whitespace), so its length is the same in both.
-    for (masked_line, original_line) in masked_body.lines().zip(body.split_inclusive('\n')) {
-        if let Some(located) = located_item_in_line(masked_line, original_line, line_start) {
+    // Both steps keep newlines, so the lines pair up. A blanked comment keeps its length, and a
+    // matched item prefix holds no masked character (the mask is not whitespace), so positions in
+    // the prefix are the same in all three.
+    let visible_lines = visible_body.split_inclusive('\n');
+    for ((masked_line, visible_line), original_line) in masked_body
+        .lines()
+        .zip(visible_lines)
+        .zip(body.split_inclusive('\n'))
+    {
+        if let Some(located) =
+            located_item_in_line(masked_line, visible_line, original_line, line_start)
+        {
             items.push(located);
         }
         line_start += original_line.len();
@@ -115,34 +133,48 @@ pub fn located_checklist_items(body: &str) -> Vec<LocatedChecklistItem> {
 
 fn located_item_in_line(
     masked_line: &str,
+    visible_line: &str,
     original_line: &str,
     line_start: usize,
 ) -> Option<LocatedChecklistItem> {
     let captures = CHECKLIST_ITEM_RE.captures(masked_line)?;
     let marker = captures.get(1)?;
     let status = status_from_checkbox_marker(marker.as_str())?;
+    let text_start = captures.get(0)?.end();
     let text = original_line
-        .get(captures.get(0)?.end()..)
+        .get(text_start..)
         .unwrap_or_default()
         .trim()
         .to_string();
+    let visible_words: Vec<&str> = visible_line
+        .get(text_start..)
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
     Some(LocatedChecklistItem {
         item: ChecklistItem { status, text },
         marker_range: line_start + marker.start()..line_start + marker.end(),
+        visible_text: mask_clozes(&visible_words.join(" "), MASKED_CLOZE_PREVIEW_TEXT),
     })
 }
 
 /// `body`'s checklist for a list row, or `None` when it has no counted item.
 pub fn checklist_summary(body: &str) -> Option<ChecklistSummary> {
-    let items = checklist_items(body);
-    let progress = progress_of(&items);
+    let items = located_checklist_items(body);
+    let progress = progress_of(items.iter().map(|located| &located.item));
     progress.has_items().then(|| ChecklistSummary {
         done: progress.done,
         total: progress.total,
         next_open_item: items
             .iter()
-            .find(|item| item.is_open() && !item.text.is_empty())
-            .map(|item| item.text.chars().take(NEXT_OPEN_ITEM_MAX_CHARS).collect()),
+            .find(|located| located.item.is_open() && !located.visible_text.is_empty())
+            .map(|located| {
+                located
+                    .visible_text
+                    .chars()
+                    .take(NEXT_OPEN_ITEM_MAX_CHARS)
+                    .collect()
+            }),
     })
 }
 
@@ -151,7 +183,7 @@ pub fn checklist_progress(body: &str) -> ChecklistProgress {
     progress_of(&checklist_items(body))
 }
 
-fn progress_of(items: &[ChecklistItem]) -> ChecklistProgress {
+fn progress_of<'item>(items: impl IntoIterator<Item = &'item ChecklistItem>) -> ChecklistProgress {
     let mut progress = ChecklistProgress::default();
     for item in items {
         match item.status {
@@ -186,6 +218,62 @@ mod tests {
         let body = "- [x] real\n```md\n- [ ] example in a fence\n- [x] another\n```\n\
                     `- [ ] inline example`\n~~~\n- [ ] tilde fence\n~~~\n- [ ] run `cargo test`\n";
         assert_eq!(checklist_progress(body), progress(1, 2));
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("comments").
+    #[test]
+    fn items_inside_comments_are_not_counted_and_comment_text_is_never_the_next_item() {
+        let multi_line = "%%\n- [ ] private\n- [x] old\n%%\n- [x] done\n- [ ] report\n";
+        assert_eq!(checklist_progress(multi_line), progress(1, 2));
+        let next_item = |body: &str| checklist_summary(body).unwrap().next_open_item;
+        assert_eq!(next_item(multi_line).as_deref(), Some("report"));
+        let inline = "- [ ] %%only a comment%%\n- [ ] call %%é, about pay%% lab\n";
+        assert_eq!(checklist_progress(inline), progress(0, 2));
+        assert_eq!(next_item(inline).as_deref(), Some("call lab"));
+        let comment_starting_in_an_item = "- [ ] call %%ask\n- [ ] about pay%%\n- [ ] write\n";
+        assert_eq!(
+            checklist_progress(comment_starting_in_an_item),
+            progress(0, 2)
+        );
+        assert_eq!(
+            next_item(comment_starting_in_an_item).as_deref(),
+            Some("call")
+        );
+        let fence_in_a_comment = "%%\n```\n%%\n- [ ] real\n";
+        assert_eq!(checklist_progress(fence_in_a_comment), progress(0, 1));
+        assert_eq!(
+            checklist_progress("- [ ] 50%% off\n- [ ] open\n"),
+            progress(0, 2)
+        );
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("next open item").
+    #[test]
+    fn the_next_item_is_masked_before_it_is_cut() {
+        let answer = "secret ".repeat(40);
+        let body = format!("- [ ] Recall ||c1::{answer}|hint|| and %%{answer}%% go on\n");
+        assert_eq!(
+            checklist_summary(&body).unwrap().next_open_item.as_deref(),
+            Some("Recall … and go on")
+        );
+        // Ticks and follow-ups still get the text as written.
+        assert!(checklist_items(&body)[0].text.contains(&answer));
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("indented code").
+    #[test]
+    fn checklist_progress_ignores_indented_code_but_not_nested_items() {
+        let code_after_a_paragraph =
+            "Example:\n\n    - [ ] sample\n    - [x] other\n\n- [ ] real\n";
+        assert_eq!(checklist_progress(code_after_a_paragraph), progress(0, 1));
+        let code_in_an_item = "- [ ] parent\n\n      - [ ] sample\n\n    - [x] nested\n";
+        assert_eq!(checklist_progress(code_in_an_item), progress(1, 2));
+        let deep_nesting = "- [ ] a\n    - [ ] b\n        - [x] c\n\n        - [ ] d\n";
+        assert_eq!(checklist_progress(deep_nesting), progress(1, 4));
+        let tab_nesting = "1. [ ] a\n\t- [ ] b\n\n\t\t- [x] c\n";
+        assert_eq!(checklist_progress(tab_nesting), progress(1, 3));
+        let paragraph_continuation = "Text\n    - [ ] continues the paragraph\n";
+        assert_eq!(checklist_progress(paragraph_continuation), progress(0, 1));
     }
 
     #[test]

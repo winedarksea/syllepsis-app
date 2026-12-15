@@ -54,22 +54,31 @@ impl StoredQuestionSide {
 }
 
 /// A file in the questions folder: its path, name-derived id (`None` for a name no question has),
-/// and bytes.
+/// and bytes. A failed read is kept per file: the list can leave that one out, while a PIN lock
+/// must not go ahead past it.
 pub(super) struct QuestionFile {
     pub path: std::path::PathBuf,
     pub id: Option<String>,
-    pub bytes: Vec<u8>,
+    pub bytes: std::io::Result<Vec<u8>>,
 }
 
 impl QuestionFile {
+    pub fn bytes(&self) -> CoreResult<&[u8]> {
+        match &self.bytes {
+            Ok(bytes) => Ok(bytes),
+            Err(error) => Err(std::io::Error::new(error.kind(), error.to_string()).into()),
+        }
+    }
+
     pub fn parse(&self) -> CoreResult<StoredOpenQuestion> {
-        let mut question: StoredOpenQuestion = serde_json::from_slice(&self.bytes)?;
+        let mut question: StoredOpenQuestion = serde_json::from_slice(self.bytes()?)?;
         question.id = self.id.clone().unwrap_or_default();
         Ok(question)
     }
 }
 
-/// Every file in the folder, question or not: privacy clean-up must look at all of them.
+/// Every file in the folder, question or not: privacy clean-up must look at all of them. One that
+/// disappears while the folder is read (a sync or another window deleted it) is absent.
 pub(super) fn read_all_question_files(book: &Book) -> CoreResult<Vec<QuestionFile>> {
     let entries = match std::fs::read_dir(layout::open_questions_dir(&book.root)) {
         Ok(entries) => entries,
@@ -79,9 +88,14 @@ pub(super) fn read_all_question_files(book: &Book) -> CoreResult<Vec<QuestionFil
     let mut files = Vec::new();
     for entry in entries {
         let entry = entry?;
-        if !entry.file_type()?.is_file() {
-            continue;
+        match entry.file_type() {
+            Ok(file_type) if !file_type.is_file() => continue,
+            _ => {}
         }
+        let bytes = match std::fs::read(entry.path()) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            bytes => bytes,
+        };
         files.push(QuestionFile {
             id: entry
                 .file_name()
@@ -89,7 +103,7 @@ pub(super) fn read_all_question_files(book: &Book) -> CoreResult<Vec<QuestionFil
                 .and_then(|name| name.strip_suffix(QUESTION_FILE_SUFFIX))
                 .filter(|stem| is_question_id(stem))
                 .map(str::to_string),
-            bytes: std::fs::read(entry.path())?,
+            bytes,
             path: entry.path(),
         });
     }
@@ -122,7 +136,7 @@ pub(super) fn read_question(book: &Book, id: &str) -> CoreResult<Option<StoredOp
         Ok(bytes) => QuestionFile {
             path,
             id: Some(id.to_string()),
-            bytes,
+            bytes: Ok(bytes),
         }
         .parse()
         .map(Some),
@@ -139,7 +153,10 @@ pub(super) fn write_question(book: &Book, question: &StoredOpenQuestion) -> Core
 }
 
 pub(super) fn delete_question_file(book: &Book, id: &str) -> CoreResult<()> {
-    Ok(std::fs::remove_file(question_path(book, id)?)?)
+    match std::fs::remove_file(question_path(book, id)?) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// The id comes from the client, so it is checked before it becomes a path.

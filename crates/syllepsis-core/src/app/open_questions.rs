@@ -28,10 +28,12 @@ use crate::storage::Book;
 mod cleanup;
 mod storage;
 
-pub use cleanup::delete_open_questions_about_pin_locked_notes;
+pub use cleanup::{
+    delete_open_questions_about_pin_locked_notes, sync_pass_may_need_question_cleanup,
+};
 pub(crate) use cleanup::{
-    delete_open_questions_about, delete_open_questions_about_purged_note,
-    restore_deleted_open_questions,
+    delete_open_questions_before_note_deletion, delete_open_questions_before_pin_lock,
+    refuse_pin_lock_with_uncheckable_questions, restore_deleted_open_questions,
 };
 use storage::{StoredOpenQuestion, StoredQuestionSide};
 
@@ -146,9 +148,11 @@ pub fn create_open_question(
         resolved_at: None,
         extra: Default::default(),
     };
+    // Built before the write, so nothing can fail after it and invite a second, duplicate create.
+    let shown = visible_question(book, &category_privacy, &stored)?
+        .ok_or_else(|| question_not_found(&stored.id))?;
     storage::write_question(book, &stored)?;
-    visible_question(book, &category_privacy, &stored)?
-        .ok_or_else(|| question_not_found(&stored.id))
+    Ok(shown)
 }
 
 /// Reword a question. Its open or resolved state is kept.
@@ -277,6 +281,8 @@ fn question_not_found(id: &str) -> CoreError {
     CoreError::NotFound(format!("there is no open question {id}"))
 }
 
+#[cfg(test)]
+mod cleanup_tests;
 #[cfg(test)]
 #[path = "open_questions_tests.rs"]
 mod tests;

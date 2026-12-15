@@ -28,6 +28,13 @@ export function installNoteLinkResolution(state) {
     return null;
   };
 
+  /** Every note id from `noteId` along its merges, itself included. */
+  state.noteIdsAlongMerges = (noteId) => {
+    const ids = [];
+    for (let current = noteId; current && !ids.includes(current); current = mergedIntoByUlidTail.get(lowercaseTail(current))) ids.push(current);
+    return ids;
+  };
+
   state.isMergedAway = (noteId) => mergedIntoByUlidTail.has(lowercaseTail(noteId));
 
   /** Core's rename: a new title re-slugs the id; the ulid tail, which links key on, stays. */

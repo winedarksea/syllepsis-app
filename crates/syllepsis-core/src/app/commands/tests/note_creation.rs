@@ -332,3 +332,21 @@ fn shared_token_count_warns_above_the_document_token_budget() {
     assert!(over.warning);
     assert!(!note_token_count_from_shared_tokenizer(&words(2_048), 2_048).warning);
 }
+
+/// An error that comes after the save would invite a retry, and so a second note.
+#[cfg(unix)]
+#[test]
+fn unreadable_categories_refuse_the_create_before_the_note_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, book) = book();
+    let categories = layout::categories_dir(&book.root);
+    std::fs::create_dir_all(&categories).unwrap();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&categories, std::fs::Permissions::from_mode(mode)).unwrap()
+    };
+    set_mode(0o000);
+    let created = create_note(&book, ObjectType::Note, "plain", None);
+    set_mode(0o755);
+    assert!(created.is_err());
+    assert!(book.store.read_all_notes().unwrap().is_empty());
+}

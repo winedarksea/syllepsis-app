@@ -100,6 +100,10 @@ pub(super) fn create_note_saving_with(
         }
     }
     merge_inline_categories(&mut note);
+    // Read before anything is written: an error after the save would report a saved note as not
+    // created, and a retry would make a second one. A category declared below starts without
+    // privacy flags, so reading them first gives the same answer.
+    let category_privacy = category_privacy_flags(book)?;
     ensure_categories_declared(book, &note.categories)?;
 
     // The grid goes first: a CSV without its note is removed below, while a Table note without
@@ -116,10 +120,7 @@ pub(super) fn create_note_saving_with(
         }
         return Err(save_error);
     }
-    Ok(NoteDto::with_hidden_by_categories(
-        &note,
-        &category_privacy_flags(book)?,
-    ))
+    Ok(NoteDto::with_hidden_by_categories(&note, &category_privacy))
 }
 
 /// Refuse a requested category that has no category file. The stored name is compared too: on a
