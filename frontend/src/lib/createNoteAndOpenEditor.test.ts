@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
+import { captureCategoryOf } from './categoryCaptures';
 import { useStore } from './store';
 import {
   createDrawingAndOpenEditor, createNoteAndOpenEditor, noteCreationIsInFlight,
@@ -82,6 +83,28 @@ describe('createNoteAndOpenEditor', () => {
     vi.mocked(api.createNote).mockResolvedValueOnce({ id: 'after-throw' } as NoteDto);
     await expect(createNoteAndOpenEditor()).resolves.toEqual({ id: 'after-throw' });
     expect(useStore.getState().editingNoteId).toBe('after-throw');
+  });
+
+  it('files the note under the category in the one create call, and keeps that request apart', async () => {
+    useStore.getState().setActiveCategory('analysis');
+    vi.mocked(api.createNote).mockImplementation(async (_type, _title, _inherit, options) => (
+      { id: options?.categories ? `in-${options.categories[0]}` : 'plain' } as NoteDto
+    ));
+    const inAnalysis = createNoteAndOpenEditor('note', { category: 'analysis' });
+    const inAnalysisAgain = createNoteAndOpenEditor('note', { category: 'analysis' });
+    const inMethods = createNoteAndOpenEditor('note', { category: 'methods' });
+    const plain = createNoteAndOpenEditor('note');
+    expect(inAnalysisAgain).toBe(inAnalysis);
+    await Promise.all([inAnalysis, inMethods, plain]);
+
+    expect(vi.mocked(api.createNote).mock.calls).toEqual([
+      ['note', '', undefined, { categories: ['analysis'] }],
+      ['note', '', undefined, { categories: ['methods'] }],
+      // Never inferred from the category last viewed.
+      ['note', '', undefined, undefined],
+    ]);
+    expect(captureCategoryOf('in-analysis')).toBe('analysis');
+    expect(captureCategoryOf('plain')).toBeNull();
   });
 
   it('passes no options without a classification, and allows a new creation after one settles', async () => {

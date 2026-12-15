@@ -8,7 +8,7 @@ export default {
   name: 'book-shell',
   description: 'Book switcher, pinned categories and per-book last view',
   async run(context) {
-    const { page, shot, step, check, isPhone, navigate, settle, expectViewRendered, pageHeaderTitled } = context;
+    const { page, shot, step, check, navigate, settle, expectViewRendered, pageHeaderTitled } = context;
 
     const switchBookTo = async (bookName) => {
       await context.openDrawer();
@@ -22,13 +22,9 @@ export default {
     await step('pin-category', async () => {
       await navigate(PINNED_CATEGORY);
       await expectViewRendered('category', pageHeaderTitled(PINNED_CATEGORY));
-      if (isPhone) {
-        await page.getByRole('button', { name: 'More actions' }).click();
-        await settle();
-        await page.getByRole('menuitem', { name: 'Pin to sidebar' }).click();
-      } else {
-        await page.getByRole('button', { name: 'Pin to sidebar' }).click();
-      }
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await settle();
+      await page.getByRole('menuitem', { name: 'Pin to sidebar' }).click();
       await settle();
       await context.openDrawer();
       const pinned = page.getByRole('navigation', { name: 'Pinned categories' });

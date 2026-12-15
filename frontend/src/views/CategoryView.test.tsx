@@ -14,10 +14,13 @@ const apiMocks = vi.hoisted(() => ({
   createCategory: vi.fn(),
   allCategories: vi.fn(),
   listWorlds: vi.fn(),
+  createNote: vi.fn(),
+  getNote: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
   api: apiMocks,
+  LIST_BODY_PREVIEW_MAX_CHARS: 280,
 }));
 
 vi.mock('../components/Icon', () => ({
@@ -51,9 +54,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function openCategoryMenu() {
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+}
+
+async function openCategoryEditor() {
+  await openCategoryMenu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit category' }));
+}
+
 async function openEditorAndSave() {
   render(<CategoryView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit category' }));
+  await openCategoryEditor();
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 }
 
@@ -90,6 +102,7 @@ describe('CategoryView notes hidden by the category', () => {
     expect(screen.queryByText('No notes in this category yet')).toBeNull();
     expect(apiMocks.listNotePreviews).toHaveBeenCalledWith();
     expect(apiMocks.listNotePreviews).not.toHaveBeenCalledWith('hidden');
+    await openCategoryMenu();
     expect((screen.getByTitle('Only empty categories can be deleted') as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -166,6 +179,19 @@ describe('CategoryView note list', () => {
     expect(await screen.findByText('No notes in this category yet')).toBeTruthy();
     expect(document.querySelector('.empty-state')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Sorted by/ })).toBeNull();
+  });
+
+  it('keeps heading level and embedding coverage in the category editor, not the header', async () => {
+    apiMocks.listNotePreviews.mockResolvedValue(notes);
+    apiMocks.categoryEmbeddingStats.mockResolvedValue({ total_notes: 3, embedded_notes: 2, has_vector: true });
+    render(<CategoryView />);
+    await screen.findByText('Cherry');
+    expect(document.querySelector('.page-header')?.textContent).not.toMatch(/H2|embedded/);
+    expect(apiMocks.categoryEmbeddingStats).not.toHaveBeenCalled();
+
+    await openCategoryEditor();
+    expect(await screen.findByText('2 of 3 notes embedded · category vector ready')).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Heading level in book view' }) as HTMLSelectElement).value).toBe('2');
   });
 
   it('hides the sort control when there is only one note', async () => {

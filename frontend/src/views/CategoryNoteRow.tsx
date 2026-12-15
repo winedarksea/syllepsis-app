@@ -17,6 +17,8 @@ interface CategoryNoteRowProps {
   onOpen: (noteId: string) => void;
   /** The list's sort order; the row shows the date it sorts by. */
   sortOrder: ListSortOrder;
+  /** The note the writer just came back from creating here: marked so it is easy to spot. */
+  justCaptured?: boolean;
 }
 
 const ROW_ICON_SIZE_PX = 14;
@@ -29,7 +31,7 @@ function bookStandingClassName(note: NoteDto): string | undefined {
 
 const NO_CATEGORIES: readonly string[] = [];
 
-export function CategoryNoteRow({ note, onOpen, sortOrder }: CategoryNoteRowProps) {
+export function CategoryNoteRow({ note, onOpen, sortOrder, justCaptured = false }: CategoryNoteRowProps) {
   const rowId = useId();
   const title = noteListTitle(note);
   const { secondLine, progress } = noteRowText(note);
@@ -38,7 +40,7 @@ export function CategoryNoteRow({ note, onOpen, sortOrder }: CategoryNoteRowProp
   const rowDate = sortOrder.field === 'due' ? null : listRowDateFor(note, sortOrder);
 
   return (
-    <li className="list-row cv-row">
+    <li className={justCaptured ? 'list-row cv-row cv-row--just-captured' : 'list-row cv-row'}>
       <button
         type="button"
         className="list-row__body"

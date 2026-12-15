@@ -10,6 +10,19 @@ export function categoriesForPickers<T extends CategoryListing>(
   return categories.filter((category) => !category.hidden_in_lists || namesToKeep.includes(category.name));
 }
 
+/** Whether notes tagged `categoryName` are left out of lists, by the category or one above it. A
+ * guess for a hint before a note exists; a note's own `hidden_by_categories` is core's answer. */
+export function categoryHidesItsNotes(categoryName: string, declaredCategories: readonly CategoryListing[]): boolean {
+  const visitedNames = new Set<string>();
+  for (let name: string | null | undefined = categoryName; name && !visitedNames.has(name);) {
+    visitedNames.add(name);
+    const category = declaredCategories.find((declared) => declared.name === name);
+    if (category?.hide_tagged_notes) return true;
+    name = category?.parent;
+  }
+  return false;
+}
+
 /** The `names` a list may show: those declared hidden from lists are left out (as on task cards). */
 export function categoryNamesVisibleInLists(
   names: readonly string[],
