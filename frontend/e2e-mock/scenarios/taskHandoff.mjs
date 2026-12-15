@@ -124,10 +124,9 @@ export default {
       await dialog.getByRole('region', { name: 'Follow-up preview' }).scrollIntoViewIfNeeded();
       await shot('finish-preview');
       await page.evaluate((fault) => window.__E2E_MOCK_STATE.failNextWrite(fault), FOLLOW_UP_FAULTS.closeOriginal);
-      const finish = dialog.getByRole('button', { name: 'Finish and create follow-up' });
-      await finish.click();
+      await dialog.getByRole('button', { name: 'Finish and create follow-up' }).click();
       await dialog.getByRole('alert').waitFor({ state: 'visible' });
-      await finish.click();
+      await dialog.getByRole('button', { name: 'Finish with this follow-up' }).click();
       await dialog.waitFor({ state: 'hidden' });
       const { createdNoteIds } = await context.mockState();
       check('retry after a partial save: one follow-up', createdNoteIds.length === 1, createdNoteIds.join(', '));

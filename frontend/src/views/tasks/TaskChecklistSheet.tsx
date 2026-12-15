@@ -4,14 +4,12 @@
 
 import { Dialog } from '../../components/Dialog';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
-import { withoutHiddenMarkup } from '../../lib/hiddenMarkup';
 import type { NoteChecklistItem, TaskEntry } from '../../types';
+import { shownChecklistItemText } from './checklistItemText';
 import { followUpChoiceLabel } from './taskHandoff';
 import { isFinishedTask, taskDisplayTitle, TASK_STATUS_LABELS } from './taskModel';
 import { useTaskChecklist, type TaskChecklistCallbacks } from './useTaskChecklist';
 import './TaskSheets.css';
-
-const BLANK_ITEM_TEXT = '(empty item)';
 
 interface TaskChecklistSheetProps extends TaskChecklistCallbacks {
   task: TaskEntry;
@@ -62,7 +60,7 @@ export function TaskChecklistSheet({
             disabled={cancelled}
             onChange={(event) => tick(item.index, event.target.checked)}
           />
-          <span className="task-checklist-sheet__item-text">{withoutHiddenMarkup(item.text).trim() || BLANK_ITEM_TEXT}</span>
+          <span className="task-checklist-sheet__item-text">{shownChecklistItemText(item.text)}</span>
           {stateLabel && <span className="task-checklist-sheet__item-state">{stateLabel}</span>}
         </label>
       </li>

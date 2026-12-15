@@ -75,6 +75,17 @@ function runAfterEarlierChecklistWork(work: () => Promise<void>): Promise<void> 
   return run;
 }
 
+/** Resolves once no checklist read or tick is running or queued. Book switches wait for it, as for
+ * pending note saves: a tick sent after the switch would run against the other book. A tick that
+ * fails meanwhile reports itself. */
+export async function awaitAllPendingChecklistTicks(): Promise<void> {
+  let awaitedWork: Promise<void> | null = null;
+  while (awaitedWork !== checklistWorkChain) {
+    awaitedWork = checklistWorkChain;
+    await awaitedWork;
+  }
+}
+
 async function typedTextIsWaitingToBeRestored(noteId: string): Promise<boolean> {
   await awaitAllPendingNoteSaves();
   const identity = noteIdentity(noteId);

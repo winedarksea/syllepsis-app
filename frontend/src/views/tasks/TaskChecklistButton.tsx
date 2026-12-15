@@ -14,7 +14,8 @@ export function TaskChecklistButton({ task, onOpenChecklist }: { task: TaskEntry
     <button
       type="button"
       className="btn btn--ghost btn--sm task-checklist-button"
-      aria-label={`Checklist of ${taskDisplayTitle(task)}: ${task.progress.done} of ${task.progress.total} done`}
+      // Holds the visible "1/3", so voice control can press it by what is on screen.
+      aria-label={`Checklist of ${taskDisplayTitle(task)}: ${taskProgressLabel(task)} done`}
       title="Open the checklist"
       aria-haspopup="dialog"
       onClick={onOpenChecklist}

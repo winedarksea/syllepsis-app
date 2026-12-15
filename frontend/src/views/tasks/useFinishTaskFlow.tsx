@@ -2,19 +2,27 @@
 // property strip): Done on a task with unchecked items opens FinishTaskDialog; every other change,
 // and Done with nothing left open, goes straight to the caller's usual write (one click).
 // "Finish with follow-up…" opens the dialog on purpose, also for a fully checked or done task whose
-// follow-up holds only new work.
+// follow-up holds only new work. A finish that saved its follow-up but not the task is resumed by
+// the next one of either kind (finishTaskAttempts.ts), never started over or bypassed.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { awaitAllPendingNoteSaves } from '../../editor/serializedSave';
 import { checklistProgress as checklistProgressOf, openChecklistItemTexts } from '../../lib/checklistProgress';
+import { describeError, type DescribedError } from '../../lib/describeError';
 import { mintUlid } from '../../lib/mintUlid';
 import { useStore } from '../../lib/store';
+import { localDateString } from '../../lib/localDate';
 import { showErrorToast, showToast } from '../../lib/toastStore';
 import type {
   ChecklistProgress, FinishTaskWithFollowUpOutcome, FinishTaskWithFollowUpRequest, NoteStatus, TaskEntry,
 } from '../../types';
 import { FinishTaskDialog, type FinishTaskDialogSubject } from './FinishTaskDialog';
+import {
+  findAttemptedFollowUp, forgetAttempt, sendFinishAttempt, unfinishedAttemptFor, UnfinishedFollowUpError,
+  type AttemptedFollowUp,
+} from './finishTaskAttempts';
+import { ResumeFollowUpDialog } from './ResumeFollowUpDialog';
 import { taskDisplayTitle } from './taskModel';
 
 export interface FinishTaskSubject extends FinishTaskDialogSubject {
@@ -51,8 +59,14 @@ interface PendingFinish {
   openItems: string[];
   /** Items already checked off, for the preview's summary. */
   completedCount: number;
-  /** Fixed for the dialog's life, so every retry names the same follow-up. */
+  /** Fixed for the dialog's life; an attempt that may have saved keeps it beyond that. */
   followUpUlid: string;
+  /** Set while an attempt whose follow-up is (or may be) saved waits to be finished. */
+  unfinished: {
+    request: FinishTaskWithFollowUpRequest;
+    followUp: Exclude<AttemptedFollowUp, { state: 'absent' }>;
+    error: DescribedError | null;
+  } | null;
 }
 
 export interface FinishTaskFlow {
@@ -76,6 +90,36 @@ async function storedBodyOf(noteId: string): Promise<string | null> {
   return note.pin_locked ? null : note.body;
 }
 
+/** Open items that `carriedItems` did not take, counting identical ones apiece (as core does). */
+function leftBehindCount(openItems: readonly string[], carriedItems: readonly string[]): number {
+  const leftBehind = [...openItems];
+  for (const carried of carriedItems) {
+    const index = leftBehind.indexOf(carried);
+    if (index >= 0) leftBehind.splice(index, 1);
+  }
+  return leftBehind.length;
+}
+
+function newPendingFinish(subject: FinishTaskSubject, body: string): PendingFinish {
+  return {
+    subject,
+    openItems: openChecklistItemTexts(body),
+    completedCount: checklistProgressOf(body).done,
+    followUpUlid: mintUlid(),
+    unfinished: null,
+  };
+}
+
+/** Whether a category keeps the new follow-up out of every list. The finish command's own note
+ * leaves `hidden_by_categories` empty, so it is read back; failing that, nothing is claimed. */
+async function followUpIsHiddenByCategory(followUpId: string): Promise<boolean> {
+  try {
+    return ((await api.getNote(followUpId)).hidden_by_categories?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWithFollowUp }: FinishTaskFlowOptions): FinishTaskFlow {
   const openEditor = useStore((state) => state.openEditor);
   const [pendingFinish, setPendingFinish] = useState<PendingFinish | null>(null);
@@ -85,15 +129,34 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
     optionsRef.current = { applyStatus, runFollowUpWrite, onFinishedWithFollowUp };
   });
 
-  const openDialog = useCallback((subject: FinishTaskSubject, body: string) => setPendingFinish({
-    subject,
-    openItems: openChecklistItemTexts(body),
-    completedCount: checklistProgressOf(body).done,
-    followUpUlid: mintUlid(),
-  }), []);
+  const openDialog = useCallback(
+    (subject: FinishTaskSubject, body: string) => setPendingFinish(newPendingFinish(subject, body)),
+    [],
+  );
+
+  /** True when an earlier attempt took this request over: its dialog opened, or it just finished. */
+  const resumeUnfinishedAttempt = useCallback(async (subject: FinishTaskSubject, body: string): Promise<boolean> => {
+    const attempt = unfinishedAttemptFor(subject.noteId);
+    if (!attempt) return false;
+    await attempt.settled;
+    if (attempt.finished) return true;
+    const followUp = await findAttemptedFollowUp(attempt.request);
+    if (followUp.state === 'absent') {
+      forgetAttempt(attempt);
+      return false;
+    }
+    setPendingFinish({
+      ...newPendingFinish(subject, body),
+      followUpUlid: attempt.request.follow_up_ulid,
+      unfinished: { request: attempt.request, followUp, error: null },
+    });
+    return true;
+  }, []);
 
   const requestStatusChange = useCallback(async (subject: FinishTaskSubject, status: NoteStatus | null) => {
-    if (status !== 'done' || hasNothingOpen(subject.checklistProgress)) {
+    // An unfinished attempt is looked at even when every item has been ticked since.
+    const nothingToAsk = hasNothingOpen(subject.checklistProgress) && !unfinishedAttemptFor(subject.noteId);
+    if (status !== 'done' || nothingToAsk) {
       await optionsRef.current.applyStatus(subject.noteId, status);
       return;
     }
@@ -105,13 +168,15 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
       showErrorToast(error, `Could not read ${subject.title} to check its unfinished items`);
       return;
     }
+    // Checked before awaiting, so the usual Done from the open editor applies at once.
+    if (body !== null && unfinishedAttemptFor(subject.noteId) && await resumeUnfinishedAttempt(subject, body)) return;
     // A locked task has no readable items; a follow-up would have to copy ciphertext.
     if (body === null || openChecklistItemTexts(body).length === 0) {
       await optionsRef.current.applyStatus(subject.noteId, status);
       return;
     }
     openDialog(subject, body);
-  }, [openDialog]);
+  }, [openDialog, resumeUnfinishedAttempt]);
 
   const requestFinishWithFollowUp = useCallback(async (subject: FinishTaskSubject) => {
     try {
@@ -120,11 +185,12 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
         showToast({ kind: 'info', message: 'This task is locked, so it cannot be finished with a follow-up.' });
         return;
       }
+      if (await resumeUnfinishedAttempt(subject, body)) return;
       openDialog(subject, body);
     } catch (error) {
       showErrorToast(error, `Could not read ${subject.title} to prepare a follow-up`);
     }
-  }, [openDialog]);
+  }, [openDialog, resumeUnfinishedAttempt]);
 
   const closeDialog = useCallback(() => setPendingFinish(null), []);
 
@@ -138,12 +204,24 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
     const wasAlreadyDone = pendingFinish?.subject.alreadyDone === true;
     const write: FollowUpWrite = () => api.finishTaskWithFollowUp(request);
     const runWrite = optionsRef.current.runFollowUpWrite;
-    const outcome = await (runWrite ? runWrite(write) : write());
+    let outcome: FinishTaskWithFollowUpOutcome;
+    try {
+      outcome = await sendFinishAttempt(request, () => (runWrite ? runWrite(write) : write()));
+    } catch (error) {
+      if (error instanceof UnfinishedFollowUpError && error.followUp.state !== 'absent') {
+        const unfinished = { request, followUp: error.followUp, error: describeError(error.message) };
+        setPendingFinish((current) => current && { ...current, unfinished });
+        return;
+      }
+      throw error;
+    }
     setPendingFinish(null);
     optionsRef.current.onFinishedWithFollowUp?.(outcome);
+    const hidden = await followUpIsHiddenByCategory(outcome.follow_up.id);
     showToast({
       kind: 'success',
-      message: `${wasAlreadyDone ? '' : 'Finished. '}Follow-up “${outcome.follow_up.title || 'Untitled task'}” created.`,
+      message: `${wasAlreadyDone ? '' : 'Finished. '}Follow-up “${outcome.follow_up.title || 'Untitled task'}” created.${
+        hidden ? ' A category hides it from lists, like this task.' : ''}`,
       action: {
         label: 'Open follow-up',
         accessibleLabel: `Open the follow-up ${outcome.follow_up.title}`,
@@ -152,18 +230,47 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
     });
   }, [openEditor, pendingFinish]);
 
-  const finishTaskDialog = pendingFinish ? (
+  /** The same follow-up and items again; only the day may have moved on. */
+  const tryUnfinishedAttemptAgain = useCallback(async () => {
+    const request = pendingFinish?.unfinished?.request;
+    if (!request) return;
+    try {
+      await finishWithFollowUp({ ...request, today_date: localDateString() });
+    } catch (error) {
+      // It turned out nothing was saved, so the writer can choose afresh.
+      setPendingFinish((current) => current && { ...current, followUpUlid: mintUlid(), unfinished: null });
+      showErrorToast(error, 'No follow-up was saved, so the task is as it was');
+    }
+  }, [finishWithFollowUp, pendingFinish]);
+
+  const renderDialog = ({ subject, openItems, completedCount, followUpUlid, unfinished }: PendingFinish) => (unfinished ? (
+    <ResumeFollowUpDialog
+      subject={subject}
+      request={unfinished.request}
+      followUp={unfinished.followUp}
+      completedCount={completedCount}
+      leftBehindCount={leftBehindCount(openItems, unfinished.request.carried_items)}
+      error={unfinished.error}
+      onClose={closeDialog}
+      onOpenFollowUp={(noteId) => {
+        closeDialog();
+        openEditor(noteId);
+      }}
+      onTryAgain={tryUnfinishedAttemptAgain}
+    />
+  ) : (
     <FinishTaskDialog
-      key={pendingFinish.followUpUlid}
-      subject={pendingFinish.subject}
-      openItems={pendingFinish.openItems}
-      completedCount={pendingFinish.completedCount}
-      followUpUlid={pendingFinish.followUpUlid}
+      key={followUpUlid}
+      subject={subject}
+      openItems={openItems}
+      completedCount={completedCount}
+      followUpUlid={followUpUlid}
       onKeepActive={closeDialog}
       onMarkDoneWithoutFollowUp={markDoneWithoutFollowUp}
       onFinishWithFollowUp={finishWithFollowUp}
     />
-  ) : null;
+  ));
+  const finishTaskDialog = pendingFinish && renderDialog(pendingFinish);
 
   return { requestStatusChange, requestFinishWithFollowUp, finishTaskDialog };
 }

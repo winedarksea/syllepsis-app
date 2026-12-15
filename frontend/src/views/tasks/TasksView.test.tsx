@@ -222,7 +222,7 @@ describe.each([
 
   const openMeterChecklist = async () => {
     render(<TasksView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Checklist of Calibrate meter: 1 of 3 done' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Checklist of Calibrate meter: 1/3 done' }));
     const sheet = screen.getByRole('dialog', { name: 'Checklist: Calibrate meter' });
     await within(sheet).findByRole('checkbox', { name: 'warm up' });
     return sheet;
