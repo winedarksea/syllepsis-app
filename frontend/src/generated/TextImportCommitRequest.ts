@@ -14,4 +14,11 @@ frontmatter: TextImportFrontmatter | null,
 /**
  * Import batch and "Import as source" choices; absent means a new batch of own notes.
  */
-origin?: TextImportOriginRequest, };
+origin?: TextImportOriginRequest, 
+/**
+ * "Keep as reference": every note is saved with `lifecycle.reference_only`, outside the book
+ * and its placement queue. Needs [`TextImportPlacement::Unsorted`], since a placed note is by
+ * definition not reference-only. Independent of `origin`: source says who wrote the text,
+ * this says where it belongs. A retry of a partial commit must send it again.
+ */
+keep_as_reference?: boolean, };

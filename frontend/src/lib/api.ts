@@ -32,7 +32,9 @@ import type {
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
   FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome,
   ImportBatchSummary,
+  NoteChecklist, SavedChecklistItem, CreateOpenQuestionRequest, OpenQuestion,
 } from '../types';
+import { toChecklistTickError } from './checklistTickErrors';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
 import { localDateString } from './localDate';
@@ -51,6 +53,14 @@ async function invokeTableDataSave(noteId: string, rows: string[][], expectedCsv
     return await invoke<string>('save_table_data', { noteId, rows, expectedCsvRevision });
   } catch (error) {
     throw toTableDataSaveError(error);
+  }
+}
+
+async function invokeChecklistTick(noteId: string, itemIndex: number, checked: boolean, expectedRevision: string): Promise<SavedChecklistItem> {
+  try {
+    return await invoke<SavedChecklistItem>('set_checklist_item_checked', { noteId, itemIndex, checked, expectedRevision });
+  } catch (error) {
+    throw toChecklistTickError(error);
   }
 }
 
@@ -130,10 +140,12 @@ export const api = {
   listNotes: (visibility?: NoteVisibility) =>
     invoke<NoteDto[]>('list_notes', { visibility: visibility ?? null }),
   /** `listNotes` with each body cut to a short preview for list cards (`body_is_preview`; the
-   * backend refuses to save such a DTO). */
+   * backend refuses to save such a DTO). Only these carry `checklist`, counted from the whole body. */
   listNotePreviews: (visibility?: NoteVisibility) =>
     invoke<NoteDto[]>('list_notes', { visibility: visibility ?? null, bodyPreview: true }),
   noteLoadIssues: () => invoke<NoteLoadIssue[]>('note_load_issues'),
+  /** One write: a category in `options.categories` that does not exist refuses the create and
+   * leaves nothing behind. `options.body` replaces the classification's starter text. */
   createNote: (objectType: ObjectType, title: string, inheritFrom?: string, options?: CreateNoteOptions) =>
     invoke<NoteDto>('create_note', {
       objectType,
@@ -155,6 +167,21 @@ export const api = {
    * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
   finishTaskWithFollowUp: (request: FinishTaskWithFollowUpRequest) =>
     invoke<FinishTaskWithFollowUpOutcome>('finish_task_with_follow_up', { request }),
+  /** A note's checklist items and the revision a tick must send back. Rejects for a PIN-locked note. */
+  noteChecklist: (noteId: string) => invoke<NoteChecklist>('note_checklist', { noteId }),
+  /** Tick one item by index; never changes the task's status. Rejects with `StaleChecklistError`
+   * (nothing written) when the checklist changed since `expectedRevision` was read. */
+  setChecklistItemChecked: invokeChecklistTick,
+  /** Open and resolved questions about two notes, newest first. One whose note is hidden, locked or
+   * in the trash is left out until the note is back. */
+  listOpenQuestions: () => invoke<OpenQuestion[]>('list_open_questions'),
+  createOpenQuestion: (request: CreateOpenQuestionRequest) =>
+    invoke<OpenQuestion>('create_open_question', { request }),
+  updateOpenQuestionText: (id: string, text: string) =>
+    invoke<OpenQuestion>('update_open_question_text', { id, text }),
+  resolveOpenQuestion: (id: string) => invoke<OpenQuestion>('resolve_open_question', { id }),
+  reopenOpenQuestion: (id: string) => invoke<OpenQuestion>('reopen_open_question', { id }),
+  deleteOpenQuestion: (id: string) => invoke<void>('delete_open_question', { id }),
   /** Every import batch with its review progress (derived from note state), newest first. */
   importBatches: () => invoke<ImportBatchSummary[]>('import_batches'),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),

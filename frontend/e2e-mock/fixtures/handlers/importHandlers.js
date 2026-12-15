@@ -185,6 +185,9 @@ export function importHandlers(state) {
      */
     commit_text_import: ({ request }) => {
       state.importCommitRequests.push(request);
+      if (request.keep_as_reference && request.placement.kind !== 'unsorted') {
+        throw new Error('imported notes cannot be both placed in the book and kept as reference; choose one');
+      }
       const book = state.book();
       const failure = state.importCommitFailure;
       state.importCommitFailure = null;
@@ -214,6 +217,7 @@ export function importHandlers(state) {
           import_batch: { id: importBatchId, label: request.origin?.import_batch_label || '', imported_at: importedAt },
           ...(source ? { source: { ...source, page_start: item.page_start ?? undefined, page_end: item.page_end ?? item.page_start ?? undefined } } : {}),
         };
+        if (request.keep_as_reference) note.metadata.lifecycle = { reference_only: true };
         state.storeNote(note);
         report.imported.push(note.id);
         report.imported_item_positions.push(position);

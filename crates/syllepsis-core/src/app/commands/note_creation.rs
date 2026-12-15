@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// How a new note starts out. Everything defaults to a blank, uncategorised note.
+/// How a new note starts out. Everything defaults to a blank, uncategorized note.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]

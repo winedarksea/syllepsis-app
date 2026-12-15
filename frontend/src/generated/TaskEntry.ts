@@ -3,6 +3,8 @@ import type { ChecklistProgress } from "./ChecklistProgress";
 import type { ClassificationKind } from "./ClassificationKind";
 import type { NoteStatus } from "./NoteStatus";
 import type { Priority } from "./Priority";
+import type { TaskContinuationRecord } from "./TaskContinuationRecord";
+import type { TaskHandoffRecord } from "./TaskHandoffRecord";
 
 /**
  * One task note's list/board fields. Dates are the absolute part of each [`FlexDate`]; a date
@@ -19,6 +21,20 @@ title: string, status?: NoteStatus | null, kind: ClassificationKind, priority: P
  * Checklist items in the body. `None` when it has none, or is PIN-locked (unreadable).
  */
 progress?: ChecklistProgress | null, 
+/**
+ * Text of the next unchecked item (see [`crate::markdown::ChecklistSummary`]); `None` when
+ * nothing is open, the open items are blank, or `progress` is absent.
+ */
+next_open_item?: string | null, 
+/**
+ * The latest follow-up this task was finished into. `None` for a task finished without one
+ * (or before records were kept), and for a PIN-locked note.
+ */
+handoff?: TaskHandoffRecord | null, 
+/**
+ * On a follow-up, the task it continues; `None` as for `handoff`.
+ */
+continues?: TaskContinuationRecord | null, 
 /**
  * Finished at least `cleanup.todo_archive_days` ago. Display-only: the UI folds these under
  * "Archived (n)"; nothing is written to the note because of it.
