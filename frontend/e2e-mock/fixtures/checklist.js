@@ -1,6 +1,7 @@
 // The mock's one reading of a note's checklist, restating core's markdown/checklist.rs (the
 // frontend twin in src/lib imports without file extensions, which the Node-run tests cannot
 // resolve). No code masking: the fixture bodies have no checklist examples inside code.
+import { maskClozes } from '../../src/lib/hiddenMarkup.ts';
 
 const CHECKLIST_ITEM = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[)(.)\](?:\s|$)/;
 const STATUS_BY_MARKER = {
@@ -13,7 +14,7 @@ const MARKER_OF_CHECKED_STATE = { true: 'x', false: ' ' };
 // core NEXT_OPEN_ITEM_MAX_CHARS
 const NEXT_OPEN_ITEM_MAX_CHARS = 120;
 
-/** Every item outside comments: its line, its text as written and as the rendered note shows it. */
+/** Every item outside comments: its line, its text as written and as a row may show it. */
 function locatedChecklistItems(body) {
   const originalLines = body.split('\n');
   return blankComments(body).split('\n').flatMap((visibleLine, lineIndex) => {
@@ -23,7 +24,7 @@ function locatedChecklistItems(body) {
     const textStart = match[0].length;
     return [{
       lineIndex, status, markerColumn: match[1].length, text: originalLines[lineIndex].slice(textStart).trim(),
-      visibleText: visibleLine.slice(textStart).split(/\s+/).filter(Boolean).join(' '),
+      visibleText: maskClozes(visibleLine.slice(textStart).split(/\s+/).filter(Boolean).join(' ')),
     }];
   });
 }

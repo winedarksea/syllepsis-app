@@ -1,7 +1,7 @@
 // Parity with the core: the first six cases are the bodies and expectations of the tests in
 // crates/syllepsis-core/src/markdown/checklist.rs. Change both together.
 import { describe, expect, it } from 'vitest';
-import { checklistProgress, openChecklistItemTexts } from './checklistProgress';
+import { checklistProgress, nextOpenItemText, openChecklistItemTexts } from './checklistProgress';
 
 describe('checklistProgress (core parity)', () => {
   it('counts done and open items and skips cancelled', () => {
@@ -46,16 +46,31 @@ describe('checklistProgress (core parity)', () => {
 });
 
 describe('next open item (core parity)', () => {
-  // Core's checklist_summary sends the first of these as `next_open_item`.
   it('is the first open item that has text', () => {
     const body = 'Plan\n- [x] measure\n- [-] dropped\n- [ ] \n- [/] run `sweep`\n- [ ] report\n';
     expect(checklistProgress(body)).toEqual({ done: 1, total: 4 });
-    expect(openChecklistItemTexts(body)[0]).toBe('run `sweep`');
+    expect(nextOpenItemText(body)).toBe('run `sweep`');
   });
 
   it('is absent when nothing is open', () => {
-    expect(openChecklistItemTexts('- [x] all done\n')).toEqual([]);
-    expect(openChecklistItemTexts('```\n- [ ] in code\n```\n')).toEqual([]);
+    expect(nextOpenItemText('- [x] all done\n')).toBeNull();
+    expect(nextOpenItemText('```\n- [ ] in code\n```\n')).toBeNull();
+  });
+
+  it('leaves comments out', () => {
+    expect(nextOpenItemText('- [ ] %%only a comment%%\n- [ ] call %%é, about pay%% lab\n')).toBe('call lab');
+    expect(nextOpenItemText('- [ ] call %%ask\n- [ ] about pay%%\n- [ ] write\n')).toBe('call');
+  });
+
+  it('is masked before it is cut, while carried items keep their text', () => {
+    const answer = 'secret '.repeat(40);
+    const body = `- [ ] Recall ||c1::${answer}|hint|| and %%${answer}%% go on\n`;
+    expect(nextOpenItemText(body)).toBe('Recall … and go on');
+    expect(openChecklistItemTexts(body)[0]).toContain(answer);
+  });
+
+  it('is cut on a character', () => {
+    expect(Array.from(nextOpenItemText(`- [ ] ${'é'.repeat(500)}`) ?? '')).toHaveLength(120);
   });
 });
 

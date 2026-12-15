@@ -9,6 +9,7 @@
 // examples, and items in a `%%comment%%` are not part of the visible note.
 import type { ChecklistProgress } from '../types';
 import { maskCodeRegionLines } from './checklistCodeMask';
+import { maskClozes } from './hiddenMarkup';
 
 /** A list item opening with a one-character checkbox (core `CHECKLIST_ITEM_RE`). */
 const CHECKLIST_ITEM_PATTERN = /^[\s>]*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s|$)/u;
@@ -17,11 +18,32 @@ const COMMENT_SPAN_PATTERN = /%%[\s\S]*?%%/g;
 const DONE_MARKERS = new Set(['x', 'X']);
 const OPEN_MARKERS = new Set([' ', '/', '?', '>']);
 const CANCELLED_MARKER = '-';
+/** Core `NEXT_OPEN_ITEM_MAX_CHARS`. */
+const NEXT_OPEN_ITEM_MAX_CHARS = 120;
 
-/** The body's lines with comments blanked and code masked; what is left keeps its position.
- * Comments go first, as in core, so a fence inside one opens no code block. */
+/** `body` with comments turned into spaces, so what is left keeps its position. */
+function withCommentsBlanked(body: string): string {
+  return body.replace(COMMENT_SPAN_PATTERN, (comment) => comment.replace(/[^\r\n]/g, ' '));
+}
+
+/** The body's lines with comments blanked and code masked. Comments go first, as in core, so a
+ * fence inside one opens no code block. */
 function visibleLinesWithCodeMasked(body: string): string[] {
-  return maskCodeRegionLines(body.replace(COMMENT_SPAN_PATTERN, (comment) => comment.replace(/[^\r\n]/g, ' ')));
+  return maskCodeRegionLines(withCommentsBlanked(body));
+}
+
+/** Core `checklist_summary`'s `next_open_item`: the first open item with text, for showing in a row.
+ * Comments are left out and cloze answers masked before the cut, which could otherwise lose the
+ * closing `||` and show the answer. `body` must be whole. */
+export function nextOpenItemText(body: string): string | null {
+  const visibleLines = withCommentsBlanked(body).split('\n');
+  for (const [lineIndex, maskedLine] of visibleLinesWithCodeMasked(body).entries()) {
+    const match = CHECKLIST_ITEM_PATTERN.exec(maskedLine);
+    if (!match || !OPEN_MARKERS.has(match[1])) continue;
+    const visibleText = maskClozes(visibleLines[lineIndex].slice(match[0].length).split(/\s+/).filter(Boolean).join(' '));
+    if (visibleText) return Array.from(visibleText).slice(0, NEXT_OPEN_ITEM_MAX_CHARS).join('');
+  }
+  return null;
 }
 
 /** Done / counted checklist items in `body`; `total` excludes cancelled items. */

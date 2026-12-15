@@ -12,7 +12,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::dialect::{blank_comments, mask_code_regions_and_indented_code};
+use super::dialect::{
+    blank_comments, mask_clozes, mask_code_regions_and_indented_code, MASKED_CLOZE_PREVIEW_TEXT,
+};
 use crate::model::metadata::status_from_checkbox_marker;
 use crate::model::NoteStatus;
 
@@ -49,7 +51,8 @@ pub struct ChecklistSummary {
     pub done: u32,
     /// Counted items; cancelled ones are left out (see [`ChecklistProgress`]).
     pub total: u32,
-    /// Text of the first open item that has any, without `%%comments%%`, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
+    /// Text of the first open item that has any, without `%%comments%%` and with
+    /// `||cloze||` answers masked, cut to [`NEXT_OPEN_ITEM_MAX_CHARS`] characters.
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub next_open_item: Option<String>,
 }
@@ -84,7 +87,8 @@ impl ChecklistItem {
 pub struct LocatedChecklistItem {
     pub item: ChecklistItem,
     pub marker_range: Range<usize>,
-    /// The item's text as the rendered note shows it: without comments.
+    /// The item's text for a preview: without comments, cloze answers masked. Masked here, on the
+    /// whole text, because a cut can lose the closing `||` and leave the answer readable.
     visible_text: String,
 }
 
@@ -150,7 +154,7 @@ fn located_item_in_line(
     Some(LocatedChecklistItem {
         item: ChecklistItem { status, text },
         marker_range: line_start + marker.start()..line_start + marker.end(),
-        visible_text: visible_words.join(" "),
+        visible_text: mask_clozes(&visible_words.join(" "), MASKED_CLOZE_PREVIEW_TEXT),
     })
 }
 
@@ -241,6 +245,19 @@ mod tests {
             checklist_progress("- [ ] 50%% off\n- [ ] open\n"),
             progress(0, 2)
         );
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("next open item").
+    #[test]
+    fn the_next_item_is_masked_before_it_is_cut() {
+        let answer = "secret ".repeat(40);
+        let body = format!("- [ ] Recall ||c1::{answer}|hint|| and %%{answer}%% go on\n");
+        assert_eq!(
+            checklist_summary(&body).unwrap().next_open_item.as_deref(),
+            Some("Recall … and go on")
+        );
+        // Ticks and follow-ups still get the text as written.
+        assert!(checklist_items(&body)[0].text.contains(&answer));
     }
 
     /// Same bodies and expectations as `checklistProgress.test.ts` ("indented code").

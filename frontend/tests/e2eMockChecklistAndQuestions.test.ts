@@ -49,12 +49,12 @@ test('mock previews and task entries carry progress and the next open item from 
 
 test('mock checklists leave comments out of rows, counts and indexes', async () => {
   const { call, createTask } = await openBook();
-  const note = await createTask('Commented', '%%\n- [ ] private\n%%\n- [ ] call %%about pay%% lab\n');
+  const note = await createTask('Commented', '%%\n- [ ] private\n%%\n- [ ] call %%about pay%% lab ||answer||\n');
   const entry = (await call('task_list', { todayDate: TODAY })).find((each: { id: string }) => each.id === note.id);
-  assert.deepEqual([entry.progress, entry.next_open_item], [{ done: 0, total: 1 }, 'call lab']);
+  assert.deepEqual([entry.progress, entry.next_open_item], [{ done: 0, total: 1 }, 'call lab …']);
   const { revision } = await call('note_checklist', { noteId: note.id });
   const saved = await call('set_checklist_item_checked', { noteId: note.id, itemIndex: 0, checked: true, expectedRevision: revision });
-  assert.equal(saved.note.body, '%%\n- [ ] private\n%%\n- [x] call %%about pay%% lab\n');
+  assert.equal(saved.note.body, '%%\n- [ ] private\n%%\n- [x] call %%about pay%% lab ||answer||\n');
 });
 
 test('mock ticks tell identical labels apart and refuse a changed checklist', async () => {
