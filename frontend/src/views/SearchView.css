@@ -117,6 +117,10 @@
   color: var(--color-star);
 }
 
+.sv-hit-collected {
+  color: var(--color-accent);
+}
+
 .sv-hit-score {
   font-family: var(--font-mono);
 }
@@ -141,12 +145,25 @@
   padding: 0 var(--list-gutter) var(--sp-3) calc(var(--list-gutter) + var(--sv-passage-indent));
 }
 
-/* The copy-link control sits beside (not inside) the passage's open button. */
+/* The copy-link and collect controls sit beside (not inside) the passage's open button. */
 .sv-passage-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: var(--sp-1);
+}
+
+.sv-passage-actions {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Phones: one under the other, so the second control takes no width from the excerpt. */
+@media (max-width: 640px) {
+  .sv-passage-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
 }
 
 .sv-passage {

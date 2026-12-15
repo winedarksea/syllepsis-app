@@ -24,6 +24,8 @@ export interface NotePeekProps {
   /** Shown while the note loads (the card's title), so the heading does not jump. */
   fallbackTitle: string;
   onClose: () => void;
+  /** Before "Open" or "Edit" leaves for the note: a host that is itself a dialog closes here. */
+  onLeaveForNote?: () => void;
   /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
    * the loaded note (null while loading or failed), so an action can depend on it. */
   extraActions?: (loadedNote: NoteDto | null) => ReactNode;
@@ -91,7 +93,7 @@ function PeekBody({ note, passageLanding, tableMatchQuery }: {
 }
 
 export function NotePeek({
-  noteId, fallbackTitle, onClose, extraActions, contextLabel, passageLanding: requestedLanding = null, tableMatchQuery = '',
+  noteId, fallbackTitle, onClose, onLeaveForNote, extraActions, contextLabel, passageLanding: requestedLanding = null, tableMatchQuery = '',
 }: NotePeekProps) {
   // Taken at mount: hosts build the landing while rendering, so its identity is not stable.
   const [passageLanding] = useState(requestedLanding);
@@ -108,6 +110,7 @@ export function NotePeek({
 
   const openIn = (mode: NoteScreenMode) => {
     onClose();
+    onLeaveForNote?.();
     useStore.getState().openEditor(noteId, mode, mode === 'read' && passageLanding ? { passageLanding } : undefined);
   };
 

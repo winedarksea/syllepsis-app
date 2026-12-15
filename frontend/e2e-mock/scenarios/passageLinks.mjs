@@ -94,9 +94,9 @@ export default {
       check('search: no sideways scroll', await scrollsSideways(page, '.sv-body') === false);
       await page.getByRole('button', { name: `Copy link to ${CHOSEN_HEADING}` }).click();
       await page.locator('.toast-message', { hasText: `Copied a link to “${CHOSEN_HEADING}”` }).first().waitFor({ state: 'visible' });
-      await page.getByRole('button', { name: `Link actions for ${JOURNAL_NOTE_TITLE}` }).click();
+      await page.getByRole('button', { name: `Actions for ${JOURNAL_NOTE_TITLE}` }).click();
       const menuItems = await page.getByRole('menuitem').allInnerTexts();
-      check('search: the row menu links the whole note only', menuItems.length === 1 && menuItems[0].includes('Copy note link'), menuItems.join());
+      check('search: the row menu links the whole note only', menuItems.filter((item) => /link/i.test(item)).length === 1 && menuItems[0].includes('Copy note link'), menuItems.join());
       await page.keyboard.press('Escape');
     });
 

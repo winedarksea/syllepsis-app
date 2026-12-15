@@ -13,6 +13,7 @@ import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { RelatedCarousel } from '../components/RelatedCarousel';
+import { CollectedNotesBar } from '../collected/CollectedNotesButton';
 import { Icon } from '../components/Icon';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
@@ -298,7 +299,10 @@ export function SearchView() {
         )}
       </div>
 
-      {!filters.allBooks && highlightedHit && <RelatedCarousel noteId={highlightedHit.note_id} />}
+      {/* The carousel's bar holds the collected notes button when it is shown. */}
+      {!filters.allBooks && highlightedHit
+        ? <RelatedCarousel noteId={highlightedHit.note_id} />
+        : <CollectedNotesBar />}
     </div>
   );
 }

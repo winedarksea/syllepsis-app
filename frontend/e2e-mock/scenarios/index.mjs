@@ -5,6 +5,7 @@ import bookArrange from './bookArrange.mjs';
 import bookReading from './bookReading.mjs';
 import bookShell from './bookShell.mjs';
 import categoryCapture from './categoryCapture.mjs';
+import collectedNotes from './collectedNotes.mjs';
 import compactEditorTyping from './compactEditorTyping.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
@@ -44,4 +45,5 @@ export const SCENARIOS = [
   passageLinks,
   bookReading,
   categoryCapture,
+  collectedNotes,
 ];

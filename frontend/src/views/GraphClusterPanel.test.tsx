@@ -1,13 +1,19 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphClusterPanel } from './GraphClusterPanel';
+import { collectableNote } from '../collected/collectedNotesTestFixtures';
 import { useStore } from '../lib/store';
 import type { CategoryListing } from '../types';
 import { resolveGraphSelection, selectionForCluster, selectionForNode, EMPTY_GRAPH_SELECTION } from './graph/graphSelection';
 import { twoClusterGraphResult } from './graph/graphTestFixtures';
 import type { ResolvedGraphSelection } from './graph/graphSelection';
 
-vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(() => new Promise(() => {})) } }));
+const api = vi.hoisted(() => ({ getNote: vi.fn(), resolveNoteLink: vi.fn(async (id: string) => id) }));
+vi.mock('../lib/api', () => ({ api }));
+
+beforeEach(() => {
+  api.getNote.mockReturnValue(new Promise(() => {}));
+});
 
 afterEach(() => {
   cleanup();
@@ -70,6 +76,29 @@ describe('GraphClusterPanel', () => {
     expect(screen.getByRole('button', { name: /^Trial 2/, pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open “Trial 2”' }));
     expect(handlers.onOpenNote).toHaveBeenCalledWith('trial-2');
+  });
+
+  it('leads the selected note with its excerpt, and can collect it', async () => {
+    api.getNote.mockResolvedValue(collectableNote('trial-2', 'Trial 2', { body: 'The bias ||persisted|| after leveling.' }));
+    const result = twoClusterGraphResult();
+    renderPanel(resolveGraphSelection(result, selectionForNode(result, 'trial-2')));
+    await screen.findByText('The bias … after leveling.');
+    const collect = screen.getByRole('button', { name: 'Collect “Trial 2”', pressed: false });
+    fireEvent.click(collect);
+    expect(collect.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Collected · 1' })).toBeTruthy();
+    fireEvent.click(collect);
+    expect(screen.queryByRole('button', { name: /^Collected ·/ })).toBeNull();
+  });
+
+  it('shows no excerpt of a note kept out of search, and does not offer to collect it', async () => {
+    api.getNote.mockResolvedValue(collectableNote('trial-2', 'Trial 2', { body: 'Private words.', categories: ['sealed'] }));
+    useStore.setState({ categories: [{ name: 'sealed', exclude_from_search: true } as CategoryListing] });
+    const result = twoClusterGraphResult();
+    renderPanel(resolveGraphSelection(result, selectionForNode(result, 'trial-2')));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Collect/ })).toBeNull());
+    expect(screen.queryByText(/Private words/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Peek at “Trial 2”' })).toBeTruthy();
   });
 
   it('hands the cluster and its members to the host for naming', () => {

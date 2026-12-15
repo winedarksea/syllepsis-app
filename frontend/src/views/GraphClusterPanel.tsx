@@ -1,12 +1,14 @@
 // The Graph's keyboard-reachable side of the map. With nothing selected it lists the clusters;
 // with a cluster selected it lists the members with why each one belongs there, and the selected
-// note gets Open and Peek. Everything the canvas does by pointer is reachable here by Tab and
+// note shows an excerpt and gets Open, Peek and Collect (graph/GraphMemberRow). Everything the canvas does by pointer is reachable here by Tab and
 // Enter, and opening a note is always an explicit button, never a side effect of selecting.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NotePeek } from '../components/NotePeek';
+import { CollectedNotesButton } from '../collected/CollectedNotesButton';
 import { useStore } from '../lib/store';
 import type { GraphAnalysisNode, GraphAnalysisResult, GraphCluster } from '../types';
+import { GraphMemberRow } from './graph/GraphMemberRow';
 import { describeGraphMemberRelations, describeGroupRelations } from './graph/graphMemberReasons';
 import {
   clustersWithMembers, graphNodeTitle, type ResolvedGraphSelection,
@@ -37,22 +39,6 @@ function unclusteredNoteStatus(node: GraphAnalysisNode): string {
   if (node.no_semantic_signal) return 'No meaning signal yet, so it is in no cluster';
   if (node.outlier) return 'An outlier: not close enough to any cluster';
   return 'In no cluster';
-}
-
-interface SelectedNoteActionsProps {
-  node: GraphAnalysisNode;
-  onOpen: () => void;
-  onPeek: () => void;
-}
-
-function SelectedNoteActions({ node, onOpen, onPeek }: SelectedNoteActionsProps) {
-  const title = graphNodeTitle(node);
-  return (
-    <div className="list-row__action-strip gv-panel-actions">
-      <button type="button" className="btn btn--sm btn--primary" aria-label={`Open “${title}”`} onClick={onOpen}>Open</button>
-      <button type="button" className="btn btn--sm btn--ghost" aria-label={`Peek at “${title}”`} onClick={onPeek}>Peek</button>
-    </div>
-  );
 }
 
 export function GraphClusterPanel({
@@ -121,11 +107,23 @@ export function GraphClusterPanel({
     <NotePeek noteId={peekedNode.id} fallbackTitle={graphNodeTitle(peekedNode)} onClose={() => setPeekedNode(null)} />
   );
 
+  // Stays put while the members scroll: a phone's panel is short, and the selected note's row alone
+  // can fill it.
+  const backLine = (
+    <div className="gv-panel-header-line gv-panel-back-line">
+      <button type="button" className="btn btn--ghost btn--sm gv-panel-back" onClick={backToClusterList}>‹ All clusters</button>
+      <CollectedNotesButton />
+    </div>
+  );
+
   if (!cluster && !node) {
     return (
       <aside ref={panelRef} className="gv-cluster-panel" aria-label="Graph selection">
         <header className="gv-panel-header">
-          <h3 className="gv-panel-title">Clusters</h3>
+          <div className="gv-panel-header-line">
+            <h3 className="gv-panel-title">Clusters</h3>
+            <CollectedNotesButton />
+          </div>
           <p className="gv-panel-hint">Select a cluster or a note on the map to see why its notes belong together.</p>
         </header>
         {clusters.length === 0 ? (
@@ -155,19 +153,21 @@ export function GraphClusterPanel({
   if (!cluster && node) {
     return (
       <aside ref={panelRef} className="gv-cluster-panel" aria-label="Graph selection">
-        <header className="gv-panel-header">
-          <button type="button" className="btn btn--ghost btn--sm gv-panel-back" onClick={backToClusterList}>‹ All clusters</button>
+        {backLine}
+        <header className="gv-panel-header gv-panel-header--under-back-line">
           <h3 className="gv-panel-title">{graphNodeTitle(node)}</h3>
           <p className="gv-panel-hint">{unclusteredNoteStatus(node)}</p>
         </header>
         <ul className="gv-panel-list" aria-label="Selected note">
-          <li className="list-row gv-member-row is-selected">
-            <button ref={selectedRowButtonRef} type="button" className="list-row__body" aria-pressed onClick={() => onSelectNode(node.id)}>
-              <span className="list-row__title">{graphNodeTitle(node)}</span>
-              <span className="list-row__preview gv-member-reasons">{unclusteredRelations?.reasons.join(' · ')}</span>
-            </button>
-            <SelectedNoteActions node={node} onOpen={() => onOpenNote(node.id)} onPeek={() => setPeekedNode(node)} />
-          </li>
+          <GraphMemberRow
+            node={node}
+            selected
+            reasons={unclusteredRelations?.reasons ?? []}
+            buttonRef={selectedRowButtonRef}
+            onSelect={() => onSelectNode(node.id)}
+            onOpen={() => onOpenNote(node.id)}
+            onPeek={() => setPeekedNode(node)}
+          />
         </ul>
         {peek}
       </aside>
@@ -177,8 +177,8 @@ export function GraphClusterPanel({
   const selectedCluster = cluster!;
   return (
     <aside ref={panelRef} className="gv-cluster-panel" aria-label="Graph selection">
-      <header className="gv-panel-header">
-        <button type="button" className="btn btn--ghost btn--sm gv-panel-back" onClick={backToClusterList}>‹ All clusters</button>
+      {backLine}
+      <header className="gv-panel-header gv-panel-header--under-back-line">
         <h3 className="gv-panel-title">{selectedCluster.label}</h3>
         <div className="gv-panel-header-line">
           <span className="gv-panel-hint">{notesPhrase(clusterMembers.length)}</span>
@@ -189,21 +189,16 @@ export function GraphClusterPanel({
         {clusterMembers.map((member, index) => {
           const selected = member.id === node?.id;
           return (
-            <li key={member.id} className={`list-row gv-member-row${selected ? ' is-selected' : ''}`}>
-              <button
-                ref={selected ? selectedRowButtonRef : index === 0 ? firstMemberButtonRef : undefined}
-                type="button"
-                className="list-row__body"
-                aria-pressed={selected}
-                onClick={() => onSelectNode(member.id)}
-              >
-                <span className="list-row__title">{graphNodeTitle(member)}</span>
-                <span className="list-row__preview gv-member-reasons">{memberRelations.get(member.id)?.reasons.join(' · ')}</span>
-              </button>
-              {selected && (
-                <SelectedNoteActions node={member} onOpen={() => onOpenNote(member.id)} onPeek={() => setPeekedNode(member)} />
-              )}
-            </li>
+            <GraphMemberRow
+              key={member.id}
+              node={member}
+              selected={selected}
+              reasons={memberRelations.get(member.id)?.reasons ?? []}
+              buttonRef={selected ? selectedRowButtonRef : index === 0 ? firstMemberButtonRef : undefined}
+              onSelect={() => onSelectNode(member.id)}
+              onOpen={() => onOpenNote(member.id)}
+              onPeek={() => setPeekedNode(member)}
+            />
           );
         })}
       </ul>
