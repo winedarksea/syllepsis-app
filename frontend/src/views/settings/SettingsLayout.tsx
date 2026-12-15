@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
+import { clearRequestedSettingsSection, requestedSettingsSectionId } from '../../lib/settingsSectionRequest';
 import './SettingsLayout.css';
 
 export interface SettingsSection {
@@ -16,17 +17,20 @@ interface SettingsLayoutProps {
 }
 
 export function SettingsLayout({ bookSections, deviceSections, defaultSectionId }: SettingsLayoutProps) {
-  const [openSectionId, setOpenSectionId] = useState<string | null>(null);
+  const [openSectionId, setOpenSectionId] = useState<string | null>(requestedSettingsSectionId);
   const [visitedSectionIds, setVisitedSectionIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [showMenu, setShowMenu] = useState(true);
+  const [showMenu, setShowMenu] = useState(() => requestedSettingsSectionId() === null);
   const menu = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const menuScrollPosition = useRef(0);
-  const focusTarget = useRef<'menu' | 'section' | null>(null);
+  const focusTarget = useRef<'menu' | 'section' | null>(showMenu ? null : 'section');
   const layoutId = useId();
   const sections = [...bookSections, ...deviceSections];
   const currentSection = sections.find((section) => section.id === openSectionId) ??
     sections.find((section) => section.id === defaultSectionId) ?? sections[0];
+
+  // Cleared after mount, not while reading: Strict Mode runs the state initialisers twice.
+  useEffect(clearRequestedSettingsSection, []);
 
   useLayoutEffect(() => {
     if (focusTarget.current === 'section') {
