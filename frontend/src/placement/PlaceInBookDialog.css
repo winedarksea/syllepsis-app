@@ -152,6 +152,17 @@
   overflow-wrap: anywhere;
 }
 
+/* The sentence beside the proposed position, set like the book so it reads as text, not UI. */
+.placement-preview__prose {
+  display: block;
+  color: var(--color-text);
+  font-family: var(--font-serif);
+}
+.placement-preview__prose--none {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
 .placement-preview__this-note {
   padding: var(--sp-1) var(--sp-2);
   font-weight: 600;

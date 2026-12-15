@@ -8,6 +8,11 @@ const HOUSE_BOOK = 'House Notes';
 const CHAPTER = 'Design Principles';
 const ORIGINAL_ORDER = ['Function over form', 'Get it right the first time', 'Private spaces can be small'];
 const MOVED_ORDER = ['Get it right the first time', 'Function over form', 'Private spaces can be small'];
+// The end of the note before the new position, then the start of the note after it.
+const MOVED_NEIGHBOUR_PROSE = [
+  'These are the biggest expenses in most people\'s lives, and they deserve to be thought through in advance.',
+  'Community spaces should be large and open.',
+];
 
 export default {
   name: 'book-arrange',
@@ -37,8 +42,11 @@ export default {
       await page.getByRole('button', { name: `Move down: ${ORIGINAL_ORDER[0]}` }).click();
       const confirm = page.getByRole('button', { name: 'Move here' });
       await expectViewRendered('neighbour preview', confirm);
-      const sequence = await page.locator('.bv-arrange-preview .placement-preview__sequence li').allInnerTexts();
+      const preview = page.locator('.bv-arrange-preview');
+      const sequence = await preview.locator('.placement-preview__neighbour-title, .placement-preview__this-note').allInnerTexts();
       check('preview: names the new neighbours', sequence.join('|') === MOVED_ORDER.join('|'), sequence.join(' | '));
+      const prose = await preview.locator('.placement-preview__prose').allInnerTexts();
+      check('preview: quotes the last sentence before and the first after', prose.join('|') === MOVED_NEIGHBOUR_PROSE.join('|'), prose.join(' | '));
       check('preview: nothing written before confirming', (await chapterTitles()).join('|') === ORIGINAL_ORDER.join('|'));
       await shot('arrange-preview');
       await confirm.click();

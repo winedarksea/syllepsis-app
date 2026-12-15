@@ -229,6 +229,7 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
           offeredCategoryHeading={offeredCategoryHeading}
           previewState={placementPreview}
           noteTitle={noteTitle}
+          neighbourProse={request.neighbourProse}
           recentNoteIds={recentNoteIds}
           locationPickerShown={locationDisclosure.locationPickerOpen}
           onOpenLocationPicker={locationDisclosure.openLocationPicker}

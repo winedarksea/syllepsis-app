@@ -3,6 +3,7 @@
 
 import type { NoteDto } from '../types';
 import type { NoteRemoval, PlaceNoteResult, PlacementSuggestions } from '../types/placement';
+import type { NeighbourProseLookup } from './neighbourProse';
 
 /** Supplied by an open editor so a placement never races its autosave. Without one (Notebox use)
  * the dialog works from the note on disk. */
@@ -27,6 +28,8 @@ export interface PlaceInBookRequest {
   /** Pre-fills the target (best anchor) and the "Also add category" checkbox. */
   suggestion?: PlacementSuggestions;
   editorSession?: PlacementEditorSession;
+  /** Quotes the new neighbours in the preview, when the caller already holds the book's text. */
+  neighbourProse?: NeighbourProseLookup;
   /** Called after a successful placement, before the promise resolves. */
   onPlaced?(result: PlaceNoteResult): void;
   /** Adds a secondary "Place and next" button (triage loop). */
