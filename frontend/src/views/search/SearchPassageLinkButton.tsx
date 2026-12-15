@@ -28,8 +28,10 @@ export function SearchPassageLinkButton({ hit, passage, tabbable, onRowKeyDown, 
 
   const copyLink = async () => {
     // Copied without waiting when already confirmed: some WebViews allow the clipboard only
-    // directly in the press.
-    const confirmedTarget = isConfirmed ? target : await confirmTarget();
+    // directly in the press. The check still runs: after a failed read it tries again, and the
+    // button names the section for the next press.
+    const confirming = confirmTarget();
+    const confirmedTarget = isConfirmed ? target : await confirming;
     if (!confirmedTarget) return;
     if (confirmedTarget.kind === 'note' && target.kind === 'section') {
       // The button still named the section when it was pressed, so a note link is offered, not copied.

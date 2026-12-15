@@ -2,6 +2,7 @@
 // grid costs no more to draw than a small one, plus the first row that answers a search.
 
 import { truncateWithEllipsis } from '../lib/utils';
+import { wordsInText } from '../lib/wordsInText';
 
 export const TABLE_NOTE_PREVIEW_CONFIG = {
   maximumRows: 5,
@@ -27,10 +28,6 @@ export interface TableNotePreviewRows {
   totalColumnCount: number;
 }
 
-function wordsOf(text: string): string[] {
-  return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-}
-
 function filledLength(row: readonly string[]): number {
   let length = row.length;
   while (length > 0 && !row[length - 1].trim()) length -= 1;
@@ -53,10 +50,10 @@ export function tableNotePreviewRows(table: readonly string[][], matchQuery: str
   const shownCells = (row: readonly string[]) => Array.from(
     { length: shownColumnCount }, (_, column) => truncateWithEllipsis((row[column] ?? '').trim(), maximumCellChars),
   );
-  const queryWords = wordsOf(matchQuery);
+  const queryWords = wordsInText(matchQuery.toLowerCase());
   const matchesQuery = (row: readonly string[]) => {
     if (queryWords.length === 0) return false;
-    const rowWords = new Set(row.flatMap(wordsOf));
+    const rowWords = new Set(row.flatMap((cell) => wordsInText(cell.toLowerCase())));
     return queryWords.every((word) => rowWords.has(word));
   };
   const previewRow = (row: readonly string[], dataIndex: number): TablePreviewRow => ({

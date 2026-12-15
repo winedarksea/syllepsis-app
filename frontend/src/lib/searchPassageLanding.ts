@@ -6,6 +6,7 @@
 import { findLiteralMatches, normalizeFindPattern, type EditorFindMatch } from '../editor/find';
 import { collapseWhitespace, type RenderedFindText, type RenderedHeading } from '../editor/renderedFindText';
 import type { SearchHitPassage } from '../types';
+import { wordsInText } from './wordsInText';
 
 /** What Search hands the editor for one passage. */
 export interface SearchPassageLanding {
@@ -27,7 +28,7 @@ export interface PassageFindTarget {
 
 /** Query words for the Find pattern: letters and digits, longest first (most specific). */
 function queryWordsLongestFirst(query: string): string[] {
-  return query.split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort((left, right) => right.length - left.length);
+  return wordsInText(query).sort((left, right) => right.length - left.length);
 }
 
 /** Find shows "n of m" for what the reader searched, so the whole query or one of its words wins

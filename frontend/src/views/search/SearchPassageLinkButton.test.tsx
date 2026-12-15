@@ -78,6 +78,24 @@ describe('copy link to a passage', () => {
     await waitFor(() => expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(`[Journal](syllepsis://note/${NOTE_ID})`));
   });
 
+  it.each(['hover', 'press'] as const)('reads the note again on the next %s after a failed read', async (nextAction) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderPassages([passage('Trial 17', 'trial-17', 'mounting')], '## Trial 17\n\nmounting');
+    mocks.getNote.mockRejectedValueOnce(new Error('book is busy'));
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Copy link to Trial 17' }));
+    const noteLinkButton = await screen.findByRole('button', { name: 'Copy note link' });
+    expect(noteLinkButton.title).toContain('could not be checked');
+
+    if (nextAction === 'hover') fireEvent.pointerEnter(noteLinkButton);
+    else fireEvent.click(noteLinkButton);
+    expect(await screen.findByRole('button', { name: 'Copy link to Trial 17' })).toBeTruthy();
+    expect(mocks.getNote).toHaveBeenCalledTimes(2);
+    // A press copies what the button said when it was pressed.
+    expect(mocks.copyTextToClipboard.mock.calls).toEqual(
+      nextAction === 'press' ? [[`[Journal](syllepsis://note/${NOTE_ID})`]] : [],
+    );
+  });
+
   it('passes the arrow keys to the row but keeps Enter for itself', () => {
     const { onRowKeyDown } = renderPassages([passage('Trial 14', 'trial-14', 'mounting')], '## Trial 14\n\nmounting');
     const button = screen.getByRole('button', { name: 'Copy link to Trial 14' });

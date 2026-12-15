@@ -28,7 +28,7 @@ export interface CheckedPassageLinkTarget {
   target: PassageLinkTarget | null;
   /** False while a `section` target is only what the hit said. */
   isConfirmed: boolean;
-  /** Confirms the target (once per passage) and resolves to it. */
+  /** Confirms the target and resolves to it. Reads the note once per passage, again after a failed read. */
   confirmTarget: () => Promise<PassageLinkTarget | null>;
 }
 
@@ -44,8 +44,13 @@ export function usePassageLinkTarget(noteId: string | null, passage: SearchHitPa
     if (runningCheck.current?.passage !== passage) {
       runningCheck.current = { passage, result: readPassageLinkTarget(noteId, passage) };
     }
-    const target = await runningCheck.current.result;
-    if (runningCheck.current?.passage === passage) setConfirmed({ passage, target });
+    const check = runningCheck.current;
+    const target = await check.result;
+    if (runningCheck.current === check) {
+      setConfirmed({ passage, target });
+      // A failed read may be passing trouble, so the next hover, focus or press reads again.
+      if (target.kind === 'note' && target.reason === 'note-unreadable') runningCheck.current = null;
+    }
     return target;
   }, [noteId, passage]);
 
