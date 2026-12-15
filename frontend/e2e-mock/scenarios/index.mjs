@@ -24,6 +24,7 @@ import splitExtract from './splitExtract.mjs';
 import statsAndFilters from './statsAndFilters.mjs';
 import tableKeyboard from './tableKeyboard.mjs';
 import taskBoardPhone from './taskBoardPhone.mjs';
+import taskHandoff from './taskHandoff.mjs';
 import viewTour from './viewTour.mjs';
 import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 import worldsMap from './worldsMap.mjs';
@@ -34,6 +35,7 @@ export const SCENARIOS = [
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
   placementDecisionFirst,
   taskBoardPhone,
+  taskHandoff,
   duplicateReviewPairFirst,
   compactEditorTyping,
   worldsMap,

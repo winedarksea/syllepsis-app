@@ -12,7 +12,7 @@ function lowercaseTail(noteId) {
 export function installNoteLinkResolution(state) {
   const mergedIntoByUlidTail = new Map();
 
-  /** The live id for `noteRef`, following merges; null when no note answers. */
+  /** The live id for `noteRef`, following merges; null when no note answers (it was deleted). */
   state.resolveNoteLink = (noteRef) => {
     const seenTails = new Set();
     let tail = lowercaseTail(noteRef);
@@ -21,7 +21,8 @@ export function installNoteLinkResolution(state) {
       const live = state.liveNotes().find((note) => lowercaseTail(note.id) === tail);
       if (live) return live.id;
       const mergedInto = mergedIntoByUlidTail.get(tail);
-      if (!mergedInto) return null;
+      // Core answers a trashed note with itself: the caller reads its lifecycle to tell.
+      if (!mergedInto) return state.trashedNoteIds.find((trashedId) => lowercaseTail(trashedId) === tail) ?? null;
       tail = lowercaseTail(mergedInto);
     }
     return null;
