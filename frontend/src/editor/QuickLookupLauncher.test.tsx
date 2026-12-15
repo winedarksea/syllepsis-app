@@ -70,7 +70,7 @@ describe('note lookup while writing', () => {
     await openAndSearch(fakeTarget(), 'response');
     expect(mocks.search).toHaveBeenCalledWith('response', expect.anything(), { lexicalOnly: true });
     expect(screen.queryByRole('option', { name: /The draft itself/ })).toBeNull();
-    expect(screen.getByRole('option', { name: /Setup · Wand pointing/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /Setup.*Wand pointing/ })).toBeTruthy();
   });
 
   it('Ctrl/Cmd+Enter inserts a titled link at the saved caret', async () => {
@@ -96,7 +96,7 @@ describe('note lookup while writing', () => {
     const target = fakeTarget();
     await openAndSearch(target, 'response');
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Insert link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Insert note link' }));
     await flushFrames();
     expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Response method', noteId: 'note-response-02' });
   });
@@ -124,7 +124,7 @@ describe('note lookup while writing', () => {
     await openAndSearch(target, 'response');
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
     await screen.findByText(/PIN-locked/);
-    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert note link' }));
     await flushFrames();
     expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Locked note', noteId: 'note-response-02' });
   });
@@ -164,6 +164,102 @@ describe('note lookup while writing', () => {
 
   it('without a caret, offers lookup and peek but no insert', async () => {
     await openAndSearch(null, 'response');
-    expect(screen.queryByRole('button', { name: 'Insert link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Insert note link' })).toBeNull();
+  });
+
+  describe('choosing a passage', () => {
+    const JOURNAL_ID = 'note-journal-04';
+    const JOURNAL_BODY = '## Trial 14\n\nThe mounting angle slipped.\n\n## Trial 17\n\nChecked the mounting angle again.';
+    const journalPassage = (heading: string | null, headingSlug: string | null, quote: string) => (
+      { heading, heading_slug: headingSlug, excerpt: quote, quote, match_kind: 'literal' as const }
+    );
+    const SECOND_PASSAGE = journalPassage('Trial 17', 'trial-17', 'Checked the mounting angle again.');
+
+    function serveJournal(passages: SearchHit['passages'], body = JOURNAL_BODY) {
+      mocks.search.mockResolvedValue({ hits: [{ ...hit(JOURNAL_ID, 'Journal'), passages }], facets: [] } as SearchResults);
+      mocks.getNote.mockResolvedValue({
+        id: JOURNAL_ID, title: 'Journal', summary: '', body, type: 'note', pin_locked: false, unlocked: false, metadata: {},
+      } as NoteDto);
+    }
+    async function openOnPassage(target: NoteLinkInsertionTarget, optionName: RegExp, arrowPresses: number) {
+      render(<Harness />);
+      act(() => launcherHandle.open(target));
+      const input = screen.getByRole('combobox', { name: 'Find a note' });
+      fireEvent.change(input, { target: { value: 'mounting angle' } });
+      const option = await screen.findByRole('option', { name: optionName });
+      for (let press = 0; press < arrowPresses; press++) fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(option.getAttribute('aria-selected')).toBe('true');
+      return input;
+    }
+
+    it('lists every passage and inserts a link to the chosen one', async () => {
+      serveJournal([journalPassage('Trial 14', 'trial-14', 'The mounting angle slipped.'), SECOND_PASSAGE]);
+      const target = fakeTarget();
+      const input = await openOnPassage(target, /Trial 17/, 2);
+      expect(screen.getAllByRole('option')).toHaveLength(3);
+      expect(screen.getByRole('button', { name: 'Insert link to Trial 17' })).toBeTruthy();
+      fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+      await waitFor(() => expect(target.insertNoteLink).toHaveBeenCalledWith({
+        linkText: 'Journal › Trial 17', noteId: JOURNAL_ID, headingSlug: 'trial-17',
+      }));
+    });
+
+    it('keeps the chosen passage across a peek, which inserts the same link', async () => {
+      serveJournal([journalPassage('Trial 14', 'trial-14', 'The mounting angle slipped.'), SECOND_PASSAGE]);
+      const target = fakeTarget();
+      const input = await openOnPassage(target, /Trial 17/, 2);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await screen.findByRole('dialog', { name: 'Journal' });
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.getByRole('option', { name: /Trial 17/ }).getAttribute('aria-selected')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'Peek' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Insert link to Trial 17' }));
+      await waitFor(() => expect(target.insertNoteLink).toHaveBeenCalledWith({
+        linkText: 'Journal › Trial 17', noteId: JOURNAL_ID, headingSlug: 'trial-17',
+      }));
+    });
+
+    it('labels the link as a note link when the passage has no heading', async () => {
+      serveJournal([journalPassage(null, null, 'The mounting angle.')]);
+      const target = fakeTarget();
+      await openOnPassage(target, /The mounting angle/, 1);
+      expect(screen.getByRole('status').textContent).toContain('not under a heading');
+      fireEvent.click(screen.getByRole('button', { name: 'Insert note link' }));
+      await waitFor(() => expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Journal', noteId: JOURNAL_ID }));
+    });
+
+    it('does not swap in a note link when the heading turns out to repeat: it relabels and waits', async () => {
+      serveJournal([journalPassage('Setup', 'setup', 'The mounting angle.')]);
+      let answerGetNote: (note: NoteDto) => void = () => {};
+      mocks.getNote.mockReturnValue(new Promise((resolve) => { answerGetNote = resolve; }));
+      const target = fakeTarget();
+      const input = await openOnPassage(target, /Setup/, 1);
+      fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+      await act(async () => answerGetNote({
+        id: JOURNAL_ID, title: 'Journal', body: '## Setup\n\nThe mounting angle.\n\n## Setup\n\nMore.', pin_locked: false,
+      } as NoteDto));
+      expect(target.insertNoteLink).not.toHaveBeenCalled();
+      expect(screen.getByRole('status').textContent).toContain('more than once');
+      fireEvent.click(screen.getByRole('button', { name: 'Insert note link' }));
+      await waitFor(() => expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Journal', noteId: JOURNAL_ID }));
+    });
+  });
+
+  it('searches by meaning only when asked, and goes back to words when the query changes', async () => {
+    mocks.search.mockResolvedValue({ hits: [], facets: [] } as SearchResults);
+    render(<Harness />);
+    act(() => launcherHandle.open(fakeTarget()));
+    const input = screen.getByRole('combobox', { name: 'Find a note' });
+    fireEvent.change(input, { target: { value: 'tilted bracket' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Search by meaning' }));
+    expect(document.activeElement).toBe(input);
+    expect(await screen.findByText('No notes match “tilted bracket” by words or meaning.')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'tilted' } });
+    await screen.findByText('No notes match “tilted”.');
+    fireEvent.change(input, { target: { value: 'tilted bracket' } });
+    await screen.findByText('No notes match “tilted bracket”.');
+    expect(mocks.search.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
+      { lexicalOnly: true }, { lexicalOnly: false }, { lexicalOnly: true }, { lexicalOnly: true },
+    ]);
   });
 });

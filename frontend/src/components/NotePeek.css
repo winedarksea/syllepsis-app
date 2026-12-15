@@ -18,3 +18,8 @@
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
+
+/* One column no wider than the dialog, so a wide table scrolls in its own box instead. */
+.note-peek .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}

@@ -1,0 +1,13 @@
+/* Cell borders and the sideways scroll come from `.prose table`. */
+.table-note-preview {
+  min-inline-size: 0;
+}
+
+.table-note-preview .table-note-preview-match > td {
+  background: var(--color-accent-subtle);
+}
+
+.table-note-preview .table-note-preview-gap > td {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
