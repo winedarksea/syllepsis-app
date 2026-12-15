@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
-import type { NoteDto, NoteStatus, TaskEntry } from '../../types';
+import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry } from '../../types';
 import { TasksView } from './TasksView';
 import { taskEntry } from './taskTestFixtures';
 import { forgetCachedTaskListForTests } from './useTaskList';
@@ -17,6 +17,9 @@ vi.mock('../../lib/api', () => ({
     setNoteWorkflowStatus: vi.fn(),
     getNote: vi.fn(),
     finishTaskWithFollowUp: vi.fn(),
+    noteChecklist: vi.fn(),
+    setChecklistItemChecked: vi.fn(),
+    completionLog: vi.fn(),
   },
 }));
 
@@ -189,6 +192,104 @@ describe('TasksView', () => {
   });
 });
 
+/** The meter's checklist with its first `doneCount` items checked. */
+function meterChecklist(doneCount: number): NoteChecklist {
+  const texts = ['zero', 'warm up', 'log offset'];
+  return {
+    note_id: 'meter', revision: `r${doneCount}`,
+    items: texts.map((text, index) => ({ index, text, status: index < doneCount ? 'done' : 'open' })),
+    progress: { done: doneCount, total: texts.length },
+  };
+}
+
+const HANDOFF = {
+  follow_up_id: 'follow', handed_off_on: '2026-07-04', completed_count: 1, carried_count: 1, new_count: 1, left_behind_count: 1,
+};
+
+// Both layouts, wide and phone: the count, the follow-up choice and the handoff lines are the same.
+describe.each([
+  ['board', TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX + 1], ['list', TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX + 1],
+  ['board', TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX], ['list', TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX],
+] as const)('TasksView checklist and handoff (%s, %i px)', (layout, viewportWidth) => {
+  beforeEach(() => {
+    fakeViewportWidth(viewportWidth);
+    useStore.setState({ taskPreferences: { ...DEFAULT_TASK_PREFERENCES, layout } });
+    vi.mocked(api.noteChecklist).mockReset().mockResolvedValue(meterChecklist(1));
+    vi.mocked(api.setChecklistItemChecked).mockReset()
+      .mockResolvedValueOnce({ note: {} as NoteDto, checklist: meterChecklist(2) })
+      .mockResolvedValueOnce({ note: {} as NoteDto, checklist: meterChecklist(3) });
+  });
+
+  const openMeterChecklist = async () => {
+    render(<TasksView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Checklist of Calibrate meter: 1 of 3 done' }));
+    const sheet = screen.getByRole('dialog', { name: 'Checklist: Calibrate meter' });
+    await within(sheet).findByRole('checkbox', { name: 'warm up' });
+    return sheet;
+  };
+
+  it('ticks items in place, leaves the task open, then offers to finish it', async () => {
+    const sheet = await openMeterChecklist();
+    expect((within(sheet).getByRole('checkbox', { name: 'zero' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'warm up' }));
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'log offset' }));
+    // Shown at once, before either save lands.
+    expect(within(sheet).getByText('3 of 3 done')).toBeTruthy();
+
+    const markDone = await within(sheet).findByRole('button', { name: 'Mark done' });
+    expect(vi.mocked(api.setChecklistItemChecked).mock.calls).toEqual([['meter', 1, true, 'r1'], ['meter', 2, true, 'r2']]);
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(markDone);
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('meter', 'done', expect.any(String)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says a locked task is locked and shows none of its items', async () => {
+    vi.mocked(api.noteChecklist).mockRejectedValue('pin-lock error: the checklist of a PIN-locked note cannot be read or ticked');
+    render(<TasksView />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Checklist of Calibrate meter/ }));
+    expect(await screen.findByText(/This task is locked/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('shows what was handed on and what was copied, and nothing for a task without a record', async () => {
+    vi.mocked(api.taskList).mockResolvedValue([
+      taskEntry('original', { title: 'Write report', status: 'done', completed: '2026-07-04', handoff: HANDOFF }),
+      taskEntry('follow', { title: 'Report, part two', continues: { original_id: 'original', created_on: '2026-07-04', copied_count: 1, new_count: 1 } }),
+      taskEntry('plain', { title: 'Plain chore', status: 'done', completed: '2026-07-04' }),
+    ]);
+    render(<TasksView />);
+    expect(await screen.findByText('Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open follow-up of Write report' })).toBeTruthy();
+    expect(screen.getByText('Follow-up: 1 copied + 1 new')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open original of Report, part two' })).toBeTruthy();
+    expect(document.querySelectorAll('.task-handoff-lines')).toHaveLength(2);
+  });
+});
+
+describe('TasksView Completion log', () => {
+  it('opens from the view menu, says it lists current completions, and leaves the saved layout alone', async () => {
+    vi.mocked(api.completionLog).mockResolvedValue({
+      days: [{ date: '2026-07-04', tasks: [taskEntry('original', { title: 'Write report', status: 'done', handoff: HANDOFF })] }],
+      done_without_date: [], cancelled: [],
+    });
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: 'View as Board' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Completion log' }));
+    expect(await screen.findByText('Write report')).toBeTruthy();
+    expect(screen.getByText(/^Currently completed tasks/)).toBeTruthy();
+    expect(screen.getByText(/1 carried forward/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    expect(useStore.getState().taskPreferences.layout).toBe('board');
+
+    fireEvent.click(screen.getByRole('button', { name: 'View as Completion log' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Board' }));
+    expect(screen.getByText('Buy rope')).toBeTruthy();
+  });
+});
+
 // Galaxy A03s WebView width, the phone the board review was done on.
 const PHONE_VIEWPORT_WIDTH_PX = 384;
 
@@ -224,27 +325,6 @@ describe('TasksView single-column board (phone)', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Move “Calibrate meter”' })).getByRole('button', { name: /Done/ }));
     expect(await screen.findByRole('dialog', { name: 'Finish “Calibrate meter”?' })).toBeTruthy();
     expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
-  });
-
-  it('the checklist count opens a read-only sheet of the open items', async () => {
-    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: '- [x] zero\n- [ ] warm up\n- [ ] log offset\n' } as NoteDto);
-    render(<TasksView />);
-    await screen.findByText('Buy rope');
-    fireEvent.click(screen.getByRole('button', { name: 'Checklist of Calibrate meter: 1 of 3 done' }));
-    const sheet = screen.getByRole('dialog', { name: 'Checklist: Calibrate meter' });
-    expect(await within(sheet).findByText('warm up')).toBeTruthy();
-    expect(within(sheet).getByText('log offset')).toBeTruthy();
-    expect(within(sheet).queryByText('zero')).toBeNull();
-    expect(within(sheet).queryByRole('checkbox')).toBeNull();
-    expect(api.getNote).toHaveBeenCalledWith('meter');
-  });
-
-  it('a locked task\'s checklist sheet says so instead of listing ciphertext', async () => {
-    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: 'ciphertext', pin_locked: true } as NoteDto);
-    render(<TasksView />);
-    await screen.findByText('Buy rope');
-    fireEvent.click(screen.getByRole('button', { name: /^Checklist of Calibrate meter/ }));
-    expect(await screen.findByText(/This task is locked/)).toBeTruthy();
   });
 
   it('opens one filter sheet and keeps its choices', async () => {

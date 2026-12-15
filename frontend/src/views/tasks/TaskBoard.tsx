@@ -1,8 +1,7 @@
 // The board layout: To-Do, In progress and Done columns side by side on wide screens, one column
 // at a time on phones (the header's tabs pick it), where cards move through a status sheet instead
-// of drag. Done
-// keeps cancelled work apart and folds tasks finished longer ago than the archive setting under
-// "Archived (n)" (display only).
+// of drag. Done keeps cancelled work apart and folds tasks finished longer ago than the archive
+// setting under "Archived (n)" (display only).
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -32,12 +31,16 @@ interface TaskBoardProps {
   singleColumn: boolean;
   onOpenTask: (taskId: string) => void;
   onStatusChange: (taskId: string, status: NoteStatus | null) => void;
+  onFinishWithFollowUp: (taskId: string) => void;
+  onOpenChecklist: (taskId: string) => void;
+  /** Opens the other side of `taskId`'s handoff. */
+  onOpenLinkedNote: (taskId: string, linkedNoteId: string) => void;
   attachPane: (paneId: string) => (element: HTMLElement | null) => void;
 }
 
 export function TaskBoard({
   tasks, groups, today, hiddenCategoryNames, busyTaskId, phoneColumn, singleColumn,
-  onOpenTask, onStatusChange, attachPane,
+  onOpenTask, onStatusChange, onFinishWithFollowUp, onOpenChecklist, onOpenLinkedNote, attachPane,
 }: TaskBoardProps) {
   const [archivedOpen, setArchivedOpen] = useState(false);
   const { dragOverColumn, pointerDragPreview, handlersForCard, columnDropHandlers } = useTaskBoardDrag(
@@ -62,6 +65,9 @@ export function TaskBoard({
           dragHandlers={handlersForCard(task.id, taskDisplayTitle(task))}
           onOpen={() => onOpenTask(task.id)}
           onStatusChange={(status) => onStatusChange(task.id, status)}
+          onFinishWithFollowUp={() => onFinishWithFollowUp(task.id)}
+          onOpenChecklist={() => onOpenChecklist(task.id)}
+          onOpenLinkedNote={(linkedNoteId) => onOpenLinkedNote(task.id, linkedNoteId)}
         />
       ))}
     </ul>

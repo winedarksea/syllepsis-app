@@ -1,10 +1,13 @@
 // One status-change path for every task control (Tasks board and list, Notebox rows, the editor's
 // property strip): Done on a task with unchecked items opens FinishTaskDialog; every other change,
 // and Done with nothing left open, goes straight to the caller's usual write (one click).
+// "Finish with follow-up…" opens the dialog on purpose, also for a fully checked or done task whose
+// follow-up holds only new work.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
-import { openChecklistItemTexts } from '../../lib/checklistProgress';
+import { awaitAllPendingNoteSaves } from '../../editor/serializedSave';
+import { checklistProgress as checklistProgressOf, openChecklistItemTexts } from '../../lib/checklistProgress';
 import { mintUlid } from '../../lib/mintUlid';
 import { useStore } from '../../lib/store';
 import { showErrorToast, showToast } from '../../lib/toastStore';
@@ -25,7 +28,10 @@ export interface FinishTaskSubject extends FinishTaskDialogSubject {
 
 /** A Tasks view entry as a finish subject: its progress lets a fully checked task skip the read. */
 export function finishTaskSubjectFromTaskEntry(task: TaskEntry): FinishTaskSubject {
-  return { noteId: task.id, title: taskDisplayTitle(task), categories: task.categories, checklistProgress: task.progress ?? null };
+  return {
+    noteId: task.id, title: taskDisplayTitle(task), categories: task.categories,
+    alreadyDone: task.status === 'done', checklistProgress: task.progress ?? null,
+  };
 }
 
 export type FollowUpWrite = () => Promise<FinishTaskWithFollowUpOutcome>;
@@ -43,13 +49,17 @@ export interface FinishTaskFlowOptions {
 interface PendingFinish {
   subject: FinishTaskSubject;
   openItems: string[];
+  /** Items already checked off, for the preview's summary. */
+  completedCount: number;
   /** Fixed for the dialog's life, so every retry names the same follow-up. */
   followUpUlid: string;
 }
 
 export interface FinishTaskFlow {
   requestStatusChange: (subject: FinishTaskSubject, status: NoteStatus | null) => Promise<void>;
-  /** Render this once beside the controls that call `requestStatusChange`. */
+  /** Opens the dialog whatever is left unchecked. Offer it where `followUpChoiceLabel` has a label. */
+  requestFinishWithFollowUp: (subject: FinishTaskSubject) => Promise<void>;
+  /** Render this once beside the controls that call the two above. */
   finishTaskDialog: ReactNode;
 }
 
@@ -60,6 +70,8 @@ const hasNothingOpen = (progress: ChecklistProgress | null | undefined) =>
  * refuses a follow-up from a PIN-locked task (its items are ciphertext on disk), so Done on one
  * stays a plain change, as in every other entry point. */
 async function storedBodyOf(noteId: string): Promise<string | null> {
+  // The editor may have just closed on this note: its last save holds the newest items.
+  await awaitAllPendingNoteSaves();
   const note = await api.getNote(noteId);
   return note.pin_locked ? null : note.body;
 }
@@ -72,6 +84,13 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
   useEffect(() => {
     optionsRef.current = { applyStatus, runFollowUpWrite, onFinishedWithFollowUp };
   });
+
+  const openDialog = useCallback((subject: FinishTaskSubject, body: string) => setPendingFinish({
+    subject,
+    openItems: openChecklistItemTexts(body),
+    completedCount: checklistProgressOf(body).done,
+    followUpUlid: mintUlid(),
+  }), []);
 
   const requestStatusChange = useCallback(async (subject: FinishTaskSubject, status: NoteStatus | null) => {
     if (status !== 'done' || hasNothingOpen(subject.checklistProgress)) {
@@ -87,13 +106,25 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
       return;
     }
     // A locked task has no readable items; a follow-up would have to copy ciphertext.
-    const openItems = body === null ? [] : openChecklistItemTexts(body);
-    if (openItems.length === 0) {
+    if (body === null || openChecklistItemTexts(body).length === 0) {
       await optionsRef.current.applyStatus(subject.noteId, status);
       return;
     }
-    setPendingFinish({ subject, openItems, followUpUlid: mintUlid() });
-  }, []);
+    openDialog(subject, body);
+  }, [openDialog]);
+
+  const requestFinishWithFollowUp = useCallback(async (subject: FinishTaskSubject) => {
+    try {
+      const body = subject.bodyMarkdown !== undefined ? subject.bodyMarkdown : await storedBodyOf(subject.noteId);
+      if (body === null) {
+        showToast({ kind: 'info', message: 'This task is locked, so it cannot be finished with a follow-up.' });
+        return;
+      }
+      openDialog(subject, body);
+    } catch (error) {
+      showErrorToast(error, `Could not read ${subject.title} to prepare a follow-up`);
+    }
+  }, [openDialog]);
 
   const closeDialog = useCallback(() => setPendingFinish(null), []);
 
@@ -104,6 +135,7 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
   }, [pendingFinish]);
 
   const finishWithFollowUp = useCallback(async (request: FinishTaskWithFollowUpRequest) => {
+    const wasAlreadyDone = pendingFinish?.subject.alreadyDone === true;
     const write: FollowUpWrite = () => api.finishTaskWithFollowUp(request);
     const runWrite = optionsRef.current.runFollowUpWrite;
     const outcome = await (runWrite ? runWrite(write) : write());
@@ -111,20 +143,21 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
     optionsRef.current.onFinishedWithFollowUp?.(outcome);
     showToast({
       kind: 'success',
-      message: `Finished. Follow-up “${outcome.follow_up.title || 'Untitled task'}” created.`,
+      message: `${wasAlreadyDone ? '' : 'Finished. '}Follow-up “${outcome.follow_up.title || 'Untitled task'}” created.`,
       action: {
         label: 'Open follow-up',
         accessibleLabel: `Open the follow-up ${outcome.follow_up.title}`,
         onAction: () => openEditor(outcome.follow_up.id),
       },
     });
-  }, [openEditor]);
+  }, [openEditor, pendingFinish]);
 
   const finishTaskDialog = pendingFinish ? (
     <FinishTaskDialog
       key={pendingFinish.followUpUlid}
       subject={pendingFinish.subject}
       openItems={pendingFinish.openItems}
+      completedCount={pendingFinish.completedCount}
       followUpUlid={pendingFinish.followUpUlid}
       onKeepActive={closeDialog}
       onMarkDoneWithoutFollowUp={markDoneWithoutFollowUp}
@@ -132,5 +165,5 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
     />
   ) : null;
 
-  return { requestStatusChange, finishTaskDialog };
+  return { requestStatusChange, requestFinishWithFollowUp, finishTaskDialog };
 }

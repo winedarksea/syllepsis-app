@@ -22,10 +22,14 @@ const DIALOG_NAME = 'Finish “Hang the swing”?';
 const applyStatus = vi.fn<(noteId: string, status: NoteStatus | null) => void>();
 const onFinishedWithFollowUp = vi.fn<(outcome: FinishTaskWithFollowUpOutcome) => void>();
 let requestStatusChange: ReturnType<typeof useFinishTaskFlow>['requestStatusChange'];
+let requestFinishWithFollowUp: ReturnType<typeof useFinishTaskFlow>['requestFinishWithFollowUp'];
 
 function Harness() {
   const flow = useFinishTaskFlow({ applyStatus, onFinishedWithFollowUp });
-  useEffect(() => { requestStatusChange = flow.requestStatusChange; });
+  useEffect(() => {
+    requestStatusChange = flow.requestStatusChange;
+    requestFinishWithFollowUp = flow.requestFinishWithFollowUp;
+  });
   return <>{flow.finishTaskDialog}</>;
 }
 
@@ -176,5 +180,54 @@ describe('useFinishTaskFlow', () => {
     await act(async () => { await requestStatusChange(SUBJECT, 'done'); });
     expect(applyStatus).not.toHaveBeenCalled();
     expect(useToastStore.getState().queuedToasts.at(-1)?.kind).toBe('error');
+  });
+
+  it('summarizes one of two identical items carried, one left behind, and new work', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
+    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: '- [x] measure\n- [ ] sand\n- [ ] sand\n' });
+    fireEvent.click(within(dialog).getAllByRole('checkbox', { name: 'sand' })[0]);
+    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
+    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' });
+    expect(within(preview).getByText('This task: Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up')).toBeTruthy();
+    expect(within(preview).getByText('Follow-up: 1 copied + 1 new')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(api.finishTaskWithFollowUp).toHaveBeenCalledWith(
+      expect.objectContaining({ carried_items: ['sand'], new_items: ['oil the chain'] }),
+    ));
+  });
+
+  it('gives a fully checked task a follow-up with only new work, retrying with the same id', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce(outcome());
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, bodyMarkdown: '- [x] measure\n' }); });
+    const dialog = screen.getByRole('dialog', { name: DIALOG_NAME });
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    const finishButton = within(dialog).getByRole('button', { name: 'Finish and create follow-up' }) as HTMLButtonElement;
+    expect(finishButton.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
+    fireEvent.click(finishButton);
+    await within(dialog).findByRole('alert');
+    fireEvent.click(finishButton);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const [first, retry] = vi.mocked(api.finishTaskWithFollowUp).mock.calls.map(([request]) => request);
+    expect(first).toMatchObject({ carried_items: [], new_items: ['oil the chain'] });
+    expect(retry).toEqual(first);
+  });
+
+  it('an already done task is not offered "mark done" again', async () => {
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, alreadyDone: true, bodyMarkdown: TASK_BODY }); });
+    const dialog = screen.getByRole('dialog', { name: 'Add a follow-up to “Hang the swing”' });
+    expect(within(dialog).queryByRole('button', { name: /Mark done/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Create follow-up' })).toBeTruthy();
+  });
+
+  it('explains that a locked task cannot get a follow-up', async () => {
+    render(<Harness />);
+    await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, bodyMarkdown: null }); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(useToastStore.getState().queuedToasts.at(-1)?.message).toContain('locked');
   });
 });

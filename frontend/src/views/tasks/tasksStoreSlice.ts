@@ -18,12 +18,16 @@ export interface TasksViewPosition {
   /** The card or row last opened, refocused on return so keyboard and screen reader users land
    * where they left. */
   focusedTaskId: string | null;
+  /** The Completion log is shown instead of the board or list. Session only: the saved layout
+   * preference stays Board or List. */
+  completionLogShown: boolean;
 }
 
 export const INITIAL_TASKS_VIEW_POSITION: TasksViewPosition = {
   boardColumn: 'todo',
   scrollTopByPane: {},
   focusedTaskId: null,
+  completionLogShown: false,
 };
 
 export interface TasksStoreSlice {

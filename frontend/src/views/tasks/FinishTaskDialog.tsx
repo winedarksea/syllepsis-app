@@ -1,4 +1,5 @@
-// Offered when a task is marked Done while checklist items are still unchecked: keep it active,
+// Opened when a task is marked Done while checklist items are still unchecked, or by "Finish with
+// follow-up…" on any task (a fully checked or done one then holds only new work): keep it as it is,
 // or finish it and carry the chosen items (plus newly typed work) into a follow-up to-do that
 // links back. The preview shows exactly what the follow-up will hold. The original's body is never
 // edited; its unchecked items stay where they are.
@@ -17,18 +18,23 @@ import { FOLLOW_UP_LINK_BACK_PREFIX, newWorkItems, suggestedFollowUpTitle } from
 import { localDateString } from '../../lib/localDate';
 import { useStore } from '../../lib/store';
 import type { FinishTaskWithFollowUpRequest } from '../../types';
+import { describeContinuationCounts, describeHandoffCounts } from './taskHandoff';
 import './FinishTaskDialog.css';
 
 export interface FinishTaskDialogSubject {
   noteId: string;
   title: string;
   categories: readonly string[];
+  /** The task is Done already and only gets a follow-up. */
+  alreadyDone?: boolean;
 }
 
 interface FinishTaskDialogProps {
   subject: FinishTaskDialogSubject;
   /** The task's unchecked items, in order (all chosen at first). */
   openItems: readonly string[];
+  /** The task's checked items, for the summary. */
+  completedCount: number;
   followUpUlid: string;
   onKeepActive: () => void;
   onMarkDoneWithoutFollowUp: () => void;
@@ -39,7 +45,7 @@ interface FinishTaskDialogProps {
 const NEW_WORK_ROWS = 3;
 
 export function FinishTaskDialog({
-  subject, openItems, followUpUlid, onKeepActive, onMarkDoneWithoutFollowUp, onFinishWithFollowUp,
+  subject, openItems, completedCount, followUpUlid, onKeepActive, onMarkDoneWithoutFollowUp, onFinishWithFollowUp,
 }: FinishTaskDialogProps) {
   const fieldId = useId();
   const [chosenItemIndexes, setChosenItemIndexes] = useState<ReadonlySet<number>>(
@@ -65,6 +71,13 @@ export function FinishTaskDialog({
   const followUpItems = [...carriedItems, ...addedItems];
   const canFinishWithFollowUp = followUpItems.length > 0 && !submitting;
   const unfinishedCount = openItems.length;
+  const alreadyDone = subject.alreadyDone === true;
+  // The same words the task and its follow-up show afterwards.
+  const originalSummary = describeHandoffCounts({
+    completed_count: completedCount, carried_count: carriedItems.length,
+    left_behind_count: unfinishedCount - carriedItems.length, new_count: addedItems.length,
+  });
+  const followUpSummary = describeContinuationCounts({ copied_count: carriedItems.length, new_count: addedItems.length });
 
   const toggleItem = (index: number) => {
     setChosenItemIndexes((current) => {
@@ -103,39 +116,47 @@ export function FinishTaskDialog({
       closeOnBackdropClick={false}
       size="lg"
       className="finish-task-dialog"
-      title={`Finish “${subject.title}”?`}
+      title={alreadyDone ? `Add a follow-up to “${subject.title}”` : `Finish “${subject.title}”?`}
       onSubmit={(event) => {
         event.preventDefault();
         void finishWithFollowUp();
       }}
       actions={(
         <>
-          <button type="button" className="btn btn--ghost" onClick={onMarkDoneWithoutFollowUp} disabled={submitting}>
-            Mark done without follow-up
-          </button>
+          {!alreadyDone && (
+            <button type="button" className="btn btn--ghost" onClick={onMarkDoneWithoutFollowUp} disabled={submitting}>
+              Mark done without follow-up
+            </button>
+          )}
           <button type="button" className="btn" onClick={onKeepActive} disabled={submitting}>
-            Keep active
+            {alreadyDone ? 'Cancel' : 'Keep active'}
           </button>
           <button type="submit" className="btn btn--primary" disabled={!canFinishWithFollowUp}>
-            {submitting ? 'Creating follow-up…' : 'Finish and create follow-up'}
+            {submitting ? 'Creating follow-up…' : alreadyDone ? 'Create follow-up' : 'Finish and create follow-up'}
           </button>
         </>
       )}
     >
       <p className="finish-task-dialog__lead">
-        {unfinishedCount === 1 ? '1 item is' : `${unfinishedCount} items are`} still unchecked.
-        They stay in this task as they are; the ones you choose are copied to a new follow-up task.
+        {unfinishedCount === 0 ? 'Nothing is left unchecked. Type the new work for a follow-up task.' : (
+          <>
+            {unfinishedCount === 1 ? '1 item is' : `${unfinishedCount} items are`} still unchecked.
+            They stay in this task as they are; the ones you choose are copied to a new follow-up task.
+          </>
+        )}
       </p>
 
-      <fieldset className="finish-task-dialog__items" disabled={choicesFrozen}>
-        <legend className="finish-task-dialog__label">Carry to the follow-up</legend>
-        {openItems.map((item, index) => (
-          <label key={index} className="finish-task-dialog__item">
-            <input type="checkbox" checked={chosenItemIndexes.has(index)} onChange={() => toggleItem(index)} />
-            <span>{item}</span>
-          </label>
-        ))}
-      </fieldset>
+      {unfinishedCount > 0 && (
+        <fieldset className="finish-task-dialog__items" disabled={choicesFrozen}>
+          <legend className="finish-task-dialog__label">Carry to the follow-up</legend>
+          {openItems.map((item, index) => (
+            <label key={index} className="finish-task-dialog__item">
+              <input type="checkbox" checked={chosenItemIndexes.has(index)} onChange={() => toggleItem(index)} />
+              <span>{item}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
 
       <div className="finish-task-dialog__field">
         <label className="finish-task-dialog__label" htmlFor={`${fieldId}-title`}>Follow-up title</label>
@@ -164,6 +185,12 @@ export function FinishTaskDialog({
 
       <section className="finish-task-dialog__preview" aria-label="Follow-up preview">
         <h3 className="finish-task-dialog__label">Preview</h3>
+        {followUpItems.length > 0 && (
+          <p className="finish-task-dialog__preview-summary">
+            <span>This task: Done · {originalSummary}</span>
+            <span>Follow-up: {followUpSummary}</span>
+          </p>
+        )}
         <p className="finish-task-dialog__preview-title">{followUpTitle.trim() || 'Untitled task'}</p>
         {followUpItems.length > 0 ? (
           <ul className="finish-task-dialog__preview-items">
@@ -184,7 +211,7 @@ export function FinishTaskDialog({
         <div ref={submitErrorRef}>
           <DescribedErrorMessage
             className="finish-task-dialog__error"
-            prefix="The task is still open: "
+            prefix={alreadyDone ? 'The follow-up was not finished: ' : 'The task is still open: '}
             error={submitError}
           />
           <p className="finish-task-dialog__hint">
