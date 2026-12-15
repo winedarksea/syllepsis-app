@@ -1,6 +1,6 @@
 // The editor header's Previous/Next. While the note was opened from a Notebox row (and the writer
-// has not opened a note any other way since) they walk that list, in its order, in Edit mode
-// (as the rows open); otherwise they walk the book in Read mode. Also feeds "Place and next".
+// has not opened a note any other way since) they walk that list, in its order, in the default
+// mode (as the rows open); otherwise they walk the book in Read mode. Also feeds "Place and next".
 
 import { useCallback, useMemo } from 'react';
 import { api } from '../lib/api';
@@ -84,7 +84,7 @@ export function useEditorNoteSequence({ noteId, bookOrder, leaveCurrentNote }: E
       if (!activeSequenceFor(noteId) || !editorStillShows(noteId)) return;
       if (candidateIsListed) {
         moveSequenceTo(candidate.noteId);
-        openEditor(candidate.noteId, 'edit', { keepReadingTrail: true });
+        openEditor(candidate.noteId, undefined, { keepReadingTrail: true });
         return;
       }
       markNoteLeftSequence(candidate.noteId);

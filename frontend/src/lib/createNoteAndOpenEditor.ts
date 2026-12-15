@@ -3,7 +3,7 @@
 // the Cmd/Ctrl+N shortcut.
 //
 // Creations run one at a time, in order. A request identical to one already queued or running
-// (same kind, type and classification) shares that request's promise instead of creating another
+// (same kind, type, classification and category) shares that request's promise instead of creating another
 // note: a double click, or Enter repeating on a focused button, once created several empty notes.
 // A different request (New drawing while a New note is being created) waits its turn. Errors reach
 // the caller, which shows them.
@@ -12,12 +12,19 @@
 // behind it always settle (resolve or reject).
 
 import { api } from './api';
+import { recordCategoryCapture } from './categoryCaptures';
 import { recordNewNoteCreationSnapshot } from './newNoteCreationSnapshots';
 import { useStore } from './store';
-import type { ClassificationKind, NoteDto, ObjectType } from '../types';
+import type { ClassificationKind, CreateNoteOptions, NoteDto, ObjectType } from '../types';
 
 export interface CreateNoteAndOpenEditorOptions {
   classification?: ClassificationKind;
+  /** File the note under this existing category. Only for an explicit "New in …": a plain New note
+   * never takes a category from the view it was started in. */
+  category?: string;
+  /** The note's first text, saved with the note in one write. Left as it is, it is not an edit:
+   * the note is still discarded as untouched. */
+  body?: string;
 }
 
 const NEW_DRAWING_TITLE = 'Drawing';
@@ -53,11 +60,21 @@ export function createNoteAndOpenEditor(
   type: ObjectType = 'note',
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
-  const { classification } = options;
-  return runQueuedCreation(`note:${type}:${classification ?? ''}`, async () => {
-    const created = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
+  const { classification, category, body } = options;
+  const requestKey = `note:${JSON.stringify([type, classification ?? null, category ?? null, body ?? null])}`;
+  return runQueuedCreation(requestKey, async () => {
+    // Everything goes with the one create call: a second write could fail and leave a stray note.
+    const createOptions: CreateNoteOptions = {
+      ...(classification ? { classification } : {}),
+      ...(category ? { categories: [category] } : {}),
+      ...(body === undefined ? {} : { body }),
+    };
+    const created = await api.createNote(
+      type, '', undefined, Object.keys(createOptions).length > 0 ? createOptions : undefined,
+    );
     // Leaving it untouched moves it to Trash (lib/discardUntouchedNewNote).
     recordNewNoteCreationSnapshot(created);
+    if (category) recordCategoryCapture(created.id, category);
     return created;
   });
 }

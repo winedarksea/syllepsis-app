@@ -4,7 +4,7 @@
 // notes it became.
 
 import { showNotesFromSource } from '../views/notebox/noteboxSourceFilterRequest';
-import { sourceBadgeLabel, sourceTitleLabel } from '../lib/noteSource';
+import { sourceBadgeLabel, sourceBadgeLabelAfterTitle, sourceTitleLabel } from '../lib/noteSource';
 import type { SourceOrigin } from '../types';
 import { Icon } from './Icon';
 import './SourceBadge.css';
@@ -30,7 +30,11 @@ export function SourceBadge({ source, className, tabbable = true }: SourceBadgeP
       onClick={() => showNotesFromSource(source)}
     >
       <Icon name="format_quote" size={SOURCE_BADGE_ICON_SIZE_PX} />
-      <span className="source-badge__label">{label}</span>
+      {/* Two parts, so a long title is cut short before the page is. */}
+      <span className="source-badge__label">
+        <span className="source-badge__title">{sourceTitleLabel(source)}</span>
+        <span className="source-badge__pages">{sourceBadgeLabelAfterTitle(source)}</span>
+      </span>
     </button>
   );
 }

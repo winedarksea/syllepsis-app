@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceOrigin } from '../types';
 import {
-  commentaryPanelTitle, noteSourceOf, SOURCE_COMMENTARY_PANEL_TITLE, sourceBadgeLabel, sourceCitationText,
+  citableNoteSourceOf, sourceBadgeLabel, sourceCitationText,
   sourceKindLabel, sourcePageLabel,
 } from './noteSource';
 
@@ -31,11 +31,15 @@ describe('source labels', () => {
     expect(sourceCitationText({ source_id: 'x', title: 'Chen et al.' })).toBe('Chen et al.');
   });
 
-  it('titles commentary on a source note as the writer\'s own notes on it', () => {
-    const own = { metadata: {} } as Parameters<typeof noteSourceOf>[0];
-    const fromSource = { metadata: { origin: { source: CHEN } } } as Parameters<typeof noteSourceOf>[0];
-    expect(noteSourceOf(own)).toBeNull();
-    expect(commentaryPanelTitle(own)).toBe('Commentary');
-    expect(commentaryPanelTitle(fromSource)).toBe(SOURCE_COMMENTARY_PANEL_TITLE);
+  it('drops a tag mark from a cited title, which core would read as a category', () => {
+    expect(sourceCitationText({ ...CHEN, title: 'Report #5 on C# and #tags' })).toBe('Report 5 on C# and tags, p. 12');
+  });
+
+  it('cites a source note unless it is PIN-locked, even while unlocked', () => {
+    type Citable = Parameters<typeof citableNoteSourceOf>[0];
+    const fromSource = { metadata: { origin: { source: CHEN } } } as Citable;
+    expect(citableNoteSourceOf({ metadata: {} } as Citable)).toBeNull();
+    expect(citableNoteSourceOf(fromSource)).toEqual(CHEN);
+    expect(citableNoteSourceOf({ ...fromSource, pin_locked: true })).toBeNull();
   });
 });

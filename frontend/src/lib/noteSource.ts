@@ -56,17 +56,34 @@ export function sourceTitleLabel(source: Pick<SourceOrigin, 'title'>): string {
   return source.title.trim() || UNTITLED_SOURCE_LABEL;
 }
 
-/** "Chen et al. · PDF · p. 12": title, kind and pages, each only when known. */
-export function sourceBadgeLabel(source: SourceOrigin): string {
-  return [sourceTitleLabel(source), sourceKindLabel(source.kind), sourcePageLabel(source)]
+/** " · PDF · p. 12": what follows the title in the badge, kind and pages only when known. */
+export function sourceBadgeLabelAfterTitle(source: SourceOrigin): string {
+  return [sourceKindLabel(source.kind), sourcePageLabel(source)]
     .filter((part): part is string => Boolean(part))
-    .join(BADGE_PART_SEPARATOR);
+    .map((part) => `${BADGE_PART_SEPARATOR}${part}`)
+    .join('');
 }
 
-/** The visible text of a citation link: "Chen et al., p. 12". */
+/** "Chen et al. · PDF · p. 12". */
+export function sourceBadgeLabel(source: SourceOrigin): string {
+  return `${sourceTitleLabel(source)}${sourceBadgeLabelAfterTitle(source)}`;
+}
+
+/** A "#word" after a space, which core reads as an inline category tag even inside link text. */
+const INLINE_TAG_MARK_IN_TITLE = /(\s)#(?=[A-Za-z0-9])/g;
+
+/** The visible text of a citation link: "Chen et al., p. 12". A title's "Report #5" is written
+ * "Report 5": citing a source must not file the citing note under a new category. */
 export function sourceCitationText(source: SourceOrigin): string {
+  const title = sourceTitleLabel(source).replace(INLINE_TAG_MARK_IN_TITLE, '$1');
   const pages = sourcePageLabel(source);
-  return pages ? `${sourceTitleLabel(source)}, ${pages}` : sourceTitleLabel(source);
+  return pages ? `${title}, ${pages}` : title;
+}
+
+/** Whether a citation may name this note's source: not for a PIN-locked note, even unlocked, since
+ * the citing note's text is plain on disk (see lib/noteLinkText.ts). */
+export function citableNoteSourceOf(note: Pick<NoteDto, 'metadata' | 'pin_locked'>): SourceOrigin | null {
+  return note.pin_locked ? null : noteSourceOf(note);
 }
 
 /** The "Sources / My notes" choice, shared by the Notebox and Search filters. */
@@ -77,12 +94,3 @@ export const NOTE_PROVENANCE_LABELS: Record<NoteProvenanceFilter, string> = {
 };
 
 export const NOTE_PROVENANCE_CHOICES: NoteProvenanceFilter[] = ['any', 'sources', 'own_notes'];
-
-/** The Commentary panel's title on a source note: what the writer adds there is their own
- * annotation, kept apart from the source's text. */
-export const SOURCE_COMMENTARY_PANEL_TITLE = 'My notes on this source';
-const COMMENTARY_PANEL_TITLE = 'Commentary';
-
-export function commentaryPanelTitle(note: Pick<NoteDto, 'metadata' | 'pin_locked' | 'unlocked'>): string {
-  return shownNoteSourceOf(note) ? SOURCE_COMMENTARY_PANEL_TITLE : COMMENTARY_PANEL_TITLE;
-}

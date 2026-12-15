@@ -74,14 +74,18 @@ export function dropHeldListView() {
   useHeldListViewStore.setState({ held: null });
 }
 
-/** `items` with each note the editor saved replaced by its saved copy, body cut to a preview the
- * same way list previews are (so a held item can never be mistaken for a full note). */
+/** A full note as a list holds it: body cut to a preview the same way list previews are, so a
+ * held item can never be mistaken for a full note. */
+export function noteAsListPreview(note: NoteDto, previewChars: number): NoteDto {
+  return { ...note, body: Array.from(note.body).slice(0, previewChars).join(''), body_is_preview: true };
+}
+
+/** `items` with each note the editor saved replaced by its saved copy. */
 export function patchSavedNotesIntoList(items: NoteDto[], savedNotes: NoteDto[], previewChars: number): NoteDto[] {
   if (savedNotes.length === 0) return items;
   const latestById = new Map(savedNotes.map((note) => [note.id, note]));
   return items.map((item) => {
     const saved = latestById.get(item.id);
-    if (!saved) return item;
-    return { ...saved, body: Array.from(saved.body).slice(0, previewChars).join(''), body_is_preview: true };
+    return saved ? noteAsListPreview(saved, previewChars) : item;
   });
 }

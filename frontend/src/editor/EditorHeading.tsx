@@ -3,6 +3,7 @@ import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
+import { shownNoteSourceOf } from '../lib/noteSource';
 import { useStore } from '../lib/store';
 import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
 import { NoteSourceLine } from './NoteSourceLine';
@@ -28,6 +29,9 @@ interface Props {
   /** The note's everyday fields (NotePropertyStrip): under the title on wide screens; on phones
    * the top of Details, which the header's action row opens. */
   propertyStrip: ReactNode;
+  /** A new note's removable categories (NewNoteCategoryLine), shown under the title instead of the
+   *  plain chips; null for every other note. */
+  newNoteCategoryLine?: ReactNode;
   summary: string;
   readOnly: boolean;
   summaryHidden: boolean;
@@ -39,7 +43,7 @@ interface Props {
 
 export function EditorHeading({
   compact, detailsId, detailsOpen, detailsRef, onToggleDetails,
-  note, title, titleField, propertyStrip, summary, readOnly, summaryHidden, activity, charCount,
+  note, title, titleField, propertyStrip, newNoteCategoryLine = null, summary, readOnly, summaryHidden, activity, charCount,
   onSummaryChange, children,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
@@ -49,8 +53,9 @@ export function EditorHeading({
   const summaryEditable = !summaryHidden && !readOnly;
   const compactTitleInHeading = compact && titleField !== null;
   const compactDetailsHidden = compact && !detailsOpen;
-  // A phone heading is otherwise all Details; it stays up while editing to hold the title.
-  const headingHidden = compactDetailsHidden && !compactTitleInHeading;
+  // A phone heading is otherwise all Details; it stays up while editing to hold the title, and on an
+  // imported excerpt to say whose words these are.
+  const headingHidden = compactDetailsHidden && !compactTitleInHeading && !shownNoteSourceOf(note);
   // The field can vanish without a blur (PIN relock hides it, compact Back hides Details,
   // another note loads), so focus/request flags are reset whenever that context changes;
   // otherwise an empty field would reappear later, untouched.
@@ -104,8 +109,9 @@ export function EditorHeading({
         </button>
       </div>}
       {compactTitleInHeading && titleField}
+      {newNoteCategoryLine}
       {!compact && propertyStrip}
-      {!compact && <NoteSourceLine note={note} />}
+      <NoteSourceLine note={note} />
       <div
         id={detailsId}
         ref={detailsRef}
@@ -119,7 +125,6 @@ export function EditorHeading({
         {compact && <>
           {!compactTitleInHeading && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
           {propertyStrip}
-          <NoteSourceLine note={note} />
         </>}
         {showSummaryField && (
           <textarea
@@ -159,13 +164,13 @@ export function EditorHeading({
         <div className="editor-categories">
           {/* Plain notes are the default and need no label; only other types are called out. */}
           {note.type !== 'note' && <span className="editor-type-badge">{note.type}</span>}
-          <HiddenByCategoryBadge note={note} />
+          {!newNoteCategoryLine && <HiddenByCategoryBadge note={note} />}
           {activity && (
             <span className="editor-activity-chip" title={activity.detail}>
               {activityLabel(activity.kind)} {formatRelativeTime(activity.happened_at)}
             </span>
           )}
-          {note.categories.map((category) => (
+          {!newNoteCategoryLine && note.categories.map((category) => (
             <button
               key={category}
               className="editor-category-chip"

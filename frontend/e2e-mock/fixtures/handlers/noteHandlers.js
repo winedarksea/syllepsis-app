@@ -2,6 +2,7 @@
 // changes live with the task commands (taskHandlers.js).
 import { marked } from 'marked';
 import { checklistSummary } from '../checklist.js';
+import { NOTE_WRITE_FAULTS } from '../noteWriteFaults.js';
 import { buildBookView, sortedNotesInReadingOrder } from '../bookOrder.js';
 import { recordReopeningOfFinishedTask } from './taskHandlers.js';
 
@@ -50,6 +51,19 @@ function categoryNoteCounts(book) {
   ]));
 }
 
+/** Core's `categories_hiding_note`: the note's categories that hide their notes, themselves or
+ * through an ancestor. */
+export function categoriesHidingNote(book, note) {
+  const hidesItsNotes = (name) => {
+    for (let category = book.categories.find((c) => c.name === name); category;
+      category = book.categories.find((c) => c.name === category.parent)) {
+      if (category.hide_tagged_notes) return true;
+    }
+    return false;
+  };
+  return note.categories.filter(hidesItsNotes);
+}
+
 export function newBlankNote(id, objectType, title, classificationKind) {
   const createdAt = nowIso();
   return {
@@ -68,7 +82,16 @@ export function newBlankNote(id, objectType, title, classificationKind) {
 
 export function noteHandlers(state) {
   return {
-    list_notes: ({ bodyPreview: wantsPreview }) => (wantsPreview ? state.liveNotes().map(bodyPreview) : state.liveNotes()),
+    // Category-hidden notes are listed only when asked for (Notebox ▸ Include private).
+    list_notes: ({ visibility, bodyPreview: wantsPreview }) => {
+      const notes = state.liveNotes().filter((note) => (
+        (categoriesHidingNote(state.book(), note).length > 0) === (visibility === 'hidden')
+      ));
+      return wantsPreview ? notes.map(bodyPreview) : notes;
+    },
+    category_hidden_note_count: ({ name }) => state.liveNotes().filter((note) => (
+      note.categories.includes(name) && categoriesHidingNote(state.book(), note).length > 0
+    )).length,
     unsorted_notes: () => state.liveNotes().filter(noteAwaitsPlacement),
     // The mock list shows every live note, so the count covers them all (the include flags only
     // matter to core's archived and private lists).
@@ -112,19 +135,23 @@ export function noteHandlers(state) {
       const unknownCategory = requestedCategories.find((name) => !state.book().categories.some((category) => category.name === name));
       if (unknownCategory) throw new Error(`there is no category #${unknownCategory} in this book, so the note was not created`);
       const inheritedCategories = inheritFrom ? state.noteById(inheritFrom).categories : [];
+      if (state.consumeInjectedFault(NOTE_WRITE_FAULTS.create)) throw new Error('mock: the note could not be created');
       const note = newBlankNote(state.nextCreatedNoteId(), objectType, title, options?.classification);
       note.body = options?.body ?? '';
       note.baseline_body = note.body;
       note.categories = [...new Set([...inheritedCategories, ...requestedCategories])];
+      note.hidden_by_categories = categoriesHidingNote(state.book(), note);
       return state.storeNote(note);
     },
     // Core keeps the stored prior on a plain save (the editor never moves a note), and what the
     // backend owns: the "Keep as reference" flag and the handoff record.
     update_note: ({ note }) => {
+      if (state.consumeInjectedFault(NOTE_WRITE_FAULTS.update)) throw new Error('mock: the note could not be saved');
       const stored = state.noteById(note.id);
       const lifecycle = { ...(note.metadata.lifecycle || {}), reference_only: stored.metadata.lifecycle?.reference_only || undefined };
       const saved = {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
+        hidden_by_categories: categoriesHidingNote(state.book(), note),
         metadata: recordReopeningOfFinishedTask(stored.metadata.status, {
           ...note.metadata, lifecycle, handoff: stored.metadata.handoff, dates: { ...note.metadata.dates, updated: nowIso() },
         }),

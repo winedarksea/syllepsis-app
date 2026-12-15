@@ -12,6 +12,7 @@
   font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .cv-hashtag {
@@ -20,17 +21,41 @@
   font-family: var(--font-mono);
 }
 
-.cv-heading-level {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  background: var(--color-surface-raised);
-  padding: 1px var(--sp-2);
-  border-radius: var(--radius-sm);
-}
-
 .cv-embedding-stats {
   font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
+}
+
+/* A long category name shortens inside the button rather than pushing the title away. */
+.cv-new-note {
+  --cv-new-note-max-inline-size: 18rem;
+  min-inline-size: 0;
+  max-inline-size: var(--cv-new-note-max-inline-size);
+  white-space: nowrap;
+}
+
+.cv-new-note__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Phones: one line beside the hashtag and count; a long label gives way first. */
+.page-header-secondary .cv-new-note {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+
+.page-header-secondary:has(.cv-new-note) {
+  flex-wrap: nowrap;
+  column-gap: var(--sp-1);
+  padding-inline-start: var(--list-gutter);
+}
+
+.page-header-secondary:has(.cv-new-note) .cv-hashtag {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cv-state {
@@ -52,6 +77,12 @@
 
 .cv-rows {
   list-style: none;
+}
+
+/* The note the writer just made here, marked until the page is left. */
+.cv-row--just-captured {
+  --cv-just-captured-tint: 12%;
+  background: color-mix(in srgb, var(--color-accent) var(--cv-just-captured-tint), transparent);
 }
 
 /* The lock icon after a title takes the accent colour. */

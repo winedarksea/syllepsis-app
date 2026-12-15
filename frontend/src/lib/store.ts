@@ -13,6 +13,7 @@ import { browserStorage } from './browserStorage';
 import {
   createTasksStoreSlice, tasksStateForNewlyOpenedBook, type TasksStoreSlice,
 } from '../views/tasks/tasksStoreSlice';
+import { DEFAULT_NOTE_OPENING_MODE } from './noteOpeningMode';
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
 import type { SearchPassageLanding } from './searchPassageLanding';
 import { readRememberedBookView } from './rememberedBookView';
@@ -86,6 +87,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
+    editingModeIsDefault: false,
     readingTrail: EMPTY_READING_TRAIL,
     activeWorld: null,
     categories: [] as CategoryListing[],
@@ -126,6 +128,8 @@ interface AppStore extends TasksStoreSlice {
   // Note open in the editor
   editingNoteId: string | null;
   editingMode: NoteScreenMode;
+  /** The opener named no mode: an imported excerpt then opens in Read (lib/noteOpeningMode). */
+  editingModeIsDefault: boolean;
   /** Where Back goes: the list the editor was opened from, then notes followed from it (lib/readingTrail). */
   readingTrail: ReadingTrail;
   /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
@@ -293,8 +297,9 @@ export const useStore = create<AppStore>((set) => ({
 
   editingNoteId: null,
   editingMode: 'read',
+  editingModeIsDefault: false,
   readingTrail: EMPTY_READING_TRAIL,
-  openEditor: (id, mode = 'edit', options) =>
+  openEditor: (id, mode, options) =>
     set((state) => ({
       editingNoteId: id,
       editorFocusBodyRequest: options?.focusBody
@@ -302,7 +307,8 @@ export const useStore = create<AppStore>((set) => ({
         : null,
       editorPassageLandingRequest: options?.passageLanding ? { noteId: id, landing: options.passageLanding } : null,
       commentaryFocusId: null,
-      editingMode: mode,
+      editingMode: mode ?? DEFAULT_NOTE_OPENING_MODE,
+      editingModeIsDefault: mode === undefined,
       readingTrail: trailAfterOpeningNote(state, id, options?.keepReadingTrail),
       view: 'editor',
     })),
@@ -317,6 +323,7 @@ export const useStore = create<AppStore>((set) => ({
       editorFocusBodyRequest: null,
       commentaryFocusId: commentaryId,
       editingMode: 'read',
+      editingModeIsDefault: false,
       readingTrail: trailAfterOpeningNote(state, noteId),
       view: 'editor',
     })),
@@ -329,6 +336,7 @@ export const useStore = create<AppStore>((set) => ({
         editorFocusBodyRequest: null,
         commentaryFocusId: null,
         editingMode: reopened?.mode ?? 'read',
+        editingModeIsDefault: false,
         readingTrail: trail,
         view: destination.kind === 'view' ? destination.view : 'editor',
       };

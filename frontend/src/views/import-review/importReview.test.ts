@@ -80,9 +80,9 @@ describe('import preview section index', () => {
 
 describe('import batch origin', () => {
   it('starts a batch labelled by the picked file, and a retry reuses the saved batch', () => {
-    expect(importBatchOriginFor({ importBatchId: null, sourceFileName: 'trials.md' }))
+    expect(importBatchOriginFor({ importBatchId: null, importBatchLabel: 'left from a failed attempt', sourceFileName: 'trials.md' }))
       .toEqual({ import_batch_label: 'trials.md' });
-    expect(importBatchOriginFor({ importBatchId: BATCH_ID, sourceFileName: null }))
+    expect(importBatchOriginFor({ importBatchId: BATCH_ID, importBatchLabel: null, sourceFileName: null }))
       .toEqual({ import_batch_id: BATCH_ID, import_batch_label: PASTED_TEXT_IMPORT_LABEL });
   });
 });

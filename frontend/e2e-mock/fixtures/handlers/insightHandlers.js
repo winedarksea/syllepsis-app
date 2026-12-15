@@ -46,7 +46,6 @@ export function insightHandlers(state) {
       state.duplicateReviewQueue = state.duplicateReviewQueue.filter((pair) =>
         !([pair.a_id, pair.b_id].includes(firstId) && [pair.a_id, pair.b_id].includes(secondId)));
     },
-    category_hidden_note_count: 0,
     category_embedding_stats: ({ name }) => {
       const tagged = state.liveNotes().filter((note) => note.categories.includes(name)).length;
       return { total_notes: tagged, embedded_notes: tagged, has_vector: tagged > 0 };

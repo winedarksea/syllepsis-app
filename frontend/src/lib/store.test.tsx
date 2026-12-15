@@ -21,6 +21,9 @@ describe('editor return navigation', () => {
 
     expect(useStore.getState().view).toBe('editor');
     expect(useStore.getState().editingMode).toBe('edit');
+    expect(useStore.getState().editingModeIsDefault).toBe(true);
+    useStore.getState().openEditor('note-1', 'edit');
+    expect(useStore.getState().editingModeIsDefault).toBe(false);
     expect(useStore.getState().readingTrail.entries).toEqual([{ kind: 'view', view: 'graph' }]);
 
     useStore.getState().closeEditor();

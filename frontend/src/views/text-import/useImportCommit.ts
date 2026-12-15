@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { api } from '../../lib/api';
 import { describeError } from '../../lib/describeError';
 import { useStore } from '../../lib/store';
-import type { TextImportOriginRequest, TextImportPlacement, TextImportPreview } from '../../types';
+import type { TextImportCommitRequest, TextImportOriginRequest, TextImportPlacement, TextImportPreview } from '../../types';
 import {
   frontmatterForCommitAttempt,
   outcomeForCommitReport,
@@ -20,6 +20,8 @@ interface UseImportCommitOptions {
   /** The import batch to file the notes under, and the source when imported as one
    * (see importCommitOriginFor). */
   origin: TextImportOriginRequest;
+  /** Every note stays outside the manuscript (see importKeepsNotesAsReference). */
+  keepReferenceField: Pick<TextImportCommitRequest, 'keep_as_reference'>;
   /** An earlier attempt on this preview already saved a note (and with it the file's status). */
   fileLevelFrontmatterAlreadySaved: boolean;
   commitDisabled: boolean;
@@ -39,7 +41,7 @@ interface UseImportCommitOptions {
  * it via `resumePendingCommit`, so a retry can never resend notes that were already saved.
  */
 export function useImportCommit({
-  preview, snapshot, placement, origin, fileLevelFrontmatterAlreadySaved, commitDisabled, updateDraft, setBusy, setError, resetLlmState,
+  preview, snapshot, placement, origin, keepReferenceField, fileLevelFrontmatterAlreadySaved, commitDisabled, updateDraft, setBusy, setError, resetLlmState,
 }: UseImportCommitOptions) {
   const setCategories = useStore((s) => s.setCategories);
   const setUnsortedCount = useStore((s) => s.setUnsortedCount);
@@ -72,6 +74,8 @@ export function useImportCommit({
     if (!preview || commitDisabled) return;
     setBusy(true);
     setError(null);
+    // Before the source text can change under the running commit.
+    updateDraft((draft) => ({ ...draft, importBatchLabel: origin.import_batch_label ?? null }));
     const commitSnapshot = snapshot;
     const outcomePromise = api
       .commitTextImport({
@@ -80,6 +84,7 @@ export function useImportCommit({
         placement,
         frontmatter: frontmatterForCommitAttempt(preview.frontmatter ?? null, fileLevelFrontmatterAlreadySaved),
         origin,
+        ...keepReferenceField,
       })
       .then(
         (report) => outcomeForCommitReport(report, commitSnapshot),
@@ -101,8 +106,8 @@ export function useImportCommit({
     setError(refreshError);
     setBusy(false);
   }, [
-    applyCommitOutcome, commitDisabled, fileLevelFrontmatterAlreadySaved, origin, placement, preview,
-    refreshSidebarAfterCommit, setBusy, setError, snapshot,
+    applyCommitOutcome, commitDisabled, fileLevelFrontmatterAlreadySaved, keepReferenceField, origin, placement, preview,
+    refreshSidebarAfterCommit, setBusy, setError, snapshot, updateDraft,
   ]);
 
   const resumePendingCommit = useCallback(async (pendingOutcome: Promise<ImportCommitOutcome>) => {
