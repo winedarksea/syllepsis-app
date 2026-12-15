@@ -35,6 +35,7 @@ import { BookCoverPanel } from './settings/BookCoverPanel';
 import { LlmPromptsPanel } from './settings/LlmPromptsPanel';
 import { SearchApiPanel } from './settings/SearchApiPanel';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
+import { SETTINGS_SECTION_IDS } from '../lib/settingsSectionRequest';
 import { modelUnavailableReason } from '../lib/modelAvailability';
 import { chargingRequiredByDevice, deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
 import { useStore } from '../lib/store';
@@ -332,7 +333,7 @@ export function SettingsView({ launchMode = false, onDirtyChange }: Props) {
       ),
     },
     {
-      id: 'api',
+      id: SETTINGS_SECTION_IDS.localSearchApi,
       title: 'Local Search API',
       summary: 'Connect local search clients',
       content: searchApiStatus ? (

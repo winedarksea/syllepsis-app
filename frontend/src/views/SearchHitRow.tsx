@@ -102,7 +102,7 @@ export function SearchHitRow({
       <SearchHitSourceLine hit={hit} tabbable={tabbable} />
       {hasPassages && (
         <SearchHitPassages
-          passages={hit.passages}
+          hit={hit}
           query={query}
           resultIndex={index}
           tabbable={tabbable}

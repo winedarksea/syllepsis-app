@@ -16,16 +16,26 @@
 }
 
 .quick-lookup-hint,
+.quick-lookup-link-explanation,
 .quick-lookup-status {
   margin: var(--sp-2) 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
+/* On its own line above the buttons, which stay in view while the results scroll. */
+.quick-lookup-link-explanation {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.quick-lookup-search-by-meaning {
+  justify-self: start;
+}
+
 .quick-lookup-results {
+  min-inline-size: 0;
   margin: var(--sp-2) 0 0;
-  padding: 0;
-  list-style: none;
 }
 
 .quick-lookup-result {
@@ -37,8 +47,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Passages sit under their note, marked by the same side rule as in Search. */
+.quick-lookup-result--passage {
+  margin-inline-start: var(--sp-4);
+  border-inline-start: 2px solid var(--color-border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
 .quick-lookup-result--highlighted {
   background: var(--color-accent-subtle);
+  border-inline-start-color: var(--color-accent);
 }
 
 @media (hover: hover) {
@@ -49,6 +67,12 @@
 
 .quick-lookup-result-title {
   color: var(--color-text);
+  font-weight: 600;
+}
+
+.quick-lookup-passage-heading {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 

@@ -1,9 +1,9 @@
 // Plan E2E scenario 3, links while writing: from a draft, open the note lookup (⌘K on desktop,
 // Insert ▸ Link to a note on phones), insert a link and keep typing at the same caret. The saved
 // link then opens its note after the note is renamed, and after it is merged into another.
-// Then heading links: Search copies a passage link, a `#heading` link lands on its section, and a
+// Then heading links (copying one is in passageLinks.mjs): a `#heading` link lands on its section, and a
 // link to a heading that is gone opens the note at the top and says so.
-import { JOURNAL_NOTE_TITLE, MOUNTING_ANGLE_PHRASE } from '../fixtures/books/soundLocalizationBook.js';
+import { JOURNAL_NOTE_TITLE } from '../fixtures/books/soundLocalizationBook.js';
 import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
 
 const DRAFT_NOTE_TITLE = 'Elevation bias hypothesis';
@@ -102,20 +102,10 @@ export default {
       check('merge: the link opens the note it was merged into', openedTitle === MERGE_TARGET_TITLE, openedTitle);
     });
 
-    await step('copy-passage-link', async () => {
+    await step('heading-links', async () => {
       // Back past the draft to Search: phones reach the sidebar from list views only.
       await context.goBack();
       await context.goBack();
-      await context.runSearch(MOUNTING_ANGLE_PHRASE);
-      await page.getByRole('button', { name: `Link actions for ${JOURNAL_NOTE_TITLE}` }).first().click();
-      const passageItem = page.getByRole('menuitem', { name: 'Copy passage link' });
-      check('search: passage link names its section', (await passageItem.getAttribute('title'))?.includes('Trial'));
-      await shot('row-link-menu');
-      await passageItem.click();
-      await page.locator('.toast-message', { hasText: /Copied a link to “Trial/ }).first().waitFor({ state: 'visible' });
-    });
-
-    await step('heading-links', async () => {
       const journalId = await noteIdTitled(page, JOURNAL_NOTE_TITLE);
       await page.evaluate(([id, journal, slug, missingSlug]) => {
         const note = window.__E2E_MOCK_STATE.noteById(id);

@@ -1,6 +1,7 @@
 // Text for search passages: the excerpt with the query's words marked, and the row's match label.
 
 import type { ReactNode } from 'react';
+import { wordsInText } from '../../lib/wordsInText';
 import type { SearchHit } from '../../types';
 
 /** Shorter query words ("a", "of", "to") would mark half the excerpt. */
@@ -12,7 +13,7 @@ function escapeRegExp(text: string): string {
 
 /** The excerpt with the query's words marked, so the reader sees why it matched. */
 export function excerptWithQueryWordsMarked(excerpt: string, query: string): ReactNode[] {
-  const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u))]
+  const words = [...new Set(wordsInText(query.toLowerCase()))]
     .filter((word) => word.length >= MINIMUM_HIGHLIGHTED_QUERY_WORD_CHARS)
     .sort((left, right) => right.length - left.length);
   if (words.length === 0) return [excerpt];
