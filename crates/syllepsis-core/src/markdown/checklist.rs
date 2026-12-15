@@ -3,7 +3,7 @@
 //! Items use the shared checkbox vocabulary ([`status_from_checkbox_marker`]), so `[/]`, `[?]`
 //! and `[>]` count as open work alongside `[ ]`. Cancelled items (`[-]`) are dropped work, not
 //! outstanding work, so they count toward neither side: a list whose only open item was cancelled
-//! reads as finished. Items inside fenced code or inline code are examples, not tasks.
+//! reads as finished. Items inside code (fenced, indented or inline) are examples, not tasks.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::dialect::mask_code_regions;
+use super::dialect::mask_code_regions_and_indented_code;
 use crate::model::metadata::status_from_checkbox_marker;
 use crate::model::NoteStatus;
 
@@ -84,7 +84,7 @@ pub struct LocatedChecklistItem {
     pub marker_range: Range<usize>,
 }
 
-/// Every checklist item in `body` outside fenced code and inline code, in document order.
+/// Every checklist item in `body` outside code, in document order.
 pub fn checklist_items(body: &str) -> Vec<ChecklistItem> {
     located_checklist_items(body)
         .into_iter()
@@ -99,7 +99,7 @@ pub fn located_checklist_items(body: &str) -> Vec<LocatedChecklistItem> {
     if !body.lines().any(|line| CHECKLIST_ITEM_RE.is_match(line)) {
         return Vec::new();
     }
-    let masked_body = mask_code_regions(body);
+    let masked_body = mask_code_regions_and_indented_code(body);
     let mut items = Vec::new();
     let mut line_start = 0;
     // Masking keeps newlines, so masked and original lines pair up. A matched item prefix holds
@@ -186,6 +186,22 @@ mod tests {
         let body = "- [x] real\n```md\n- [ ] example in a fence\n- [x] another\n```\n\
                     `- [ ] inline example`\n~~~\n- [ ] tilde fence\n~~~\n- [ ] run `cargo test`\n";
         assert_eq!(checklist_progress(body), progress(1, 2));
+    }
+
+    /// Same bodies and expectations as `checklistProgress.test.ts` ("indented code").
+    #[test]
+    fn checklist_progress_ignores_indented_code_but_not_nested_items() {
+        let code_after_a_paragraph =
+            "Example:\n\n    - [ ] sample\n    - [x] other\n\n- [ ] real\n";
+        assert_eq!(checklist_progress(code_after_a_paragraph), progress(0, 1));
+        let code_in_an_item = "- [ ] parent\n\n      - [ ] sample\n\n    - [x] nested\n";
+        assert_eq!(checklist_progress(code_in_an_item), progress(1, 2));
+        let deep_nesting = "- [ ] a\n    - [ ] b\n        - [x] c\n\n        - [ ] d\n";
+        assert_eq!(checklist_progress(deep_nesting), progress(1, 4));
+        let tab_nesting = "1. [ ] a\n\t- [ ] b\n\n\t\t- [x] c\n";
+        assert_eq!(checklist_progress(tab_nesting), progress(1, 3));
+        let paragraph_continuation = "Text\n    - [ ] continues the paragraph\n";
+        assert_eq!(checklist_progress(paragraph_continuation), progress(0, 1));
     }
 
     #[test]

@@ -346,6 +346,11 @@ fn open_downloaded_cloud_book(
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");
         }
+        if let Err(error) =
+            syllepsis_core::app::open_questions::delete_open_questions_about_pin_locked_notes(book)
+        {
+            tracing::warn!(error = %error, "open question clean-up on open failed");
+        }
         if let Err(error) = state.local_ai.enqueue_all_stale(book, false) {
             tracing::warn!(error = %error, "embedding enqueue on open failed");
         }

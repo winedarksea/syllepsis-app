@@ -70,7 +70,7 @@ pub(super) fn sync_existing_local_book_on_open(
                     book,
                     OPEN_TIME_SYNC_COMPLETED_CHANGE,
                 );
-            syllepsis_core::app::sync::scrub_pack_history_after_sync_pass(book, &report);
+            syllepsis_core::app::sync::remove_locked_note_text_after_sync_pass(book, &report);
             Ok(())
         })
         .map_err(|e| e.to_string())?;
