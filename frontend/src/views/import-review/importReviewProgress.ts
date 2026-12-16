@@ -28,7 +28,7 @@ function countText(count: number, singular: string, plural: string): string {
 export function importReviewAttentionParts(batch: ImportBatchSummary): string[] {
   const parts: string[] = [];
   if (batch.uncategorized_count > 0) parts.push(`${batch.uncategorized_count} uncategorized`);
-  const repeats = batch.possible_repeat_note_ids.length;
+  const repeats = batch.possible_repeats.length;
   if (repeats > 0) parts.push(countText(repeats, 'possible repeat', 'possible repeats'));
   return parts;
 }

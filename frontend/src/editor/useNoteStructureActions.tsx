@@ -4,7 +4,7 @@
 // from text core may already have changed.
 
 import { useCallback, useMemo, useState, type ReactNode, type RefObject } from 'react';
-import type { OverflowMenuEntry } from '../components/OverflowMenu';
+import type { OverflowMenuEntry, OverflowMenuItem } from '../components/OverflowMenu';
 import { api } from '../lib/api';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
 import { showToast } from '../lib/toastStore';
@@ -58,6 +58,10 @@ export function useNoteStructureActions({
   structureMenuItems: OverflowMenuEntry[];
   /** The same actions for one heading of the outline; its split opens at that heading. */
   structureMenuItemsForHeading: (heading: OutlineHeadingRequest) => OverflowMenuEntry[];
+  /** "Extract selection" on its own, for the toolbar's Insert menu. */
+  extractSelectionItem: OverflowMenuItem;
+  openSplitAtHeading: (heading: OutlineHeadingRequest) => void;
+  splitDisabledReason: string | null;
   structureDialogs: ReactNode;
   placementWarnings: string[];
   dismissPlacementWarnings: () => void;
@@ -159,7 +163,7 @@ export function useNoteStructureActions({
   }, [currentBodyRef, flushPendingBody, mode, rawTextareaRef, renderedSelectionText]);
 
   const disabledReason = structureActionDisabledReason(note);
-  const extractMenuItem = useMemo<OverflowMenuEntry>(() => ({
+  const extractMenuItem = useMemo<OverflowMenuItem>(() => ({
     key: 'extract', icon: 'output', label: 'Extract selection', onSelect: openExtractDialog, disabled: disabledReason !== null,
     title: disabledReason ?? 'Move the selected text to a new note, leaving a link here',
   }), [disabledReason, openExtractDialog]);
@@ -205,6 +209,9 @@ export function useNoteStructureActions({
   return {
     structureMenuItems,
     structureMenuItemsForHeading,
+    extractSelectionItem: extractMenuItem,
+    openSplitAtHeading: openSplitDialog,
+    splitDisabledReason: disabledReason,
     structureDialogs,
     placementWarnings,
     dismissPlacementWarnings,

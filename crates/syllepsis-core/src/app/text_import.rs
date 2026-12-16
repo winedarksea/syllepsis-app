@@ -602,14 +602,31 @@ fn first_content_line(text: &str) -> Option<String> {
         .map(ToString::to_string)
 }
 
+/// Longest title taken from a note's first line.
+const TITLE_FROM_TEXT_MAX_CHARS: usize = 72;
+
+/// `text` cut after the last whole word that fits, with an ellipsis. Cutting inside a word made two
+/// different imports read the same. A first word longer than the limit is cut where it is.
+fn shortened_at_word(text: &str, max_chars: usize) -> String {
+    let Some((limit, _)) = text.char_indices().nth(max_chars) else {
+        return text.to_string();
+    };
+    let cut = if text[limit..].starts_with(char::is_whitespace) {
+        limit
+    } else {
+        text[..limit].rfind(char::is_whitespace).unwrap_or(limit)
+    };
+    // "session…", not "session.…".
+    let ends_mid_sentence =
+        |character: char| character.is_whitespace() || ".,;:".contains(character);
+    format!("{}…", text[..cut].trim_end_matches(ends_mid_sentence))
+}
+
 fn title_from_text(text: &str) -> String {
     let first = first_content_line(text).unwrap_or_else(|| "Imported text".to_string());
     let stripped = strip_markdown_prefix(&first);
     let compact = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut title: String = compact.chars().take(72).collect();
-    if compact.chars().count() > 72 {
-        title.push_str("...");
-    }
+    let title = shortened_at_word(&compact, TITLE_FROM_TEXT_MAX_CHARS);
     if title.is_empty() {
         "Imported text".to_string()
     } else {

@@ -48,7 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const shownDates = () => Array.from(document.querySelectorAll('.list-row__date'), (date) => date.textContent);
+const shownDates = () => Array.from(document.querySelectorAll('.list-row__heading-date'), (date) => date.textContent);
 const shownTitles = () => Array.from(document.querySelectorAll('.list-row__title'), (title) => title.textContent);
 
 function openFilters() {

@@ -152,6 +152,7 @@ function graphResult(overrides: {
     clusters: [],
     semantic_edges: [],
     prior_edges: [],
+    link_edges: [],
     provider: { id: 'test', semantic: false },
     summary: {
       note_count: 1,

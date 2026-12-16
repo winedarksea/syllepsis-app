@@ -131,7 +131,7 @@ fn absolute_date(flex_date: Option<&FlexDate>) -> Option<NaiveDate> {
     flex_date.and_then(|flex_date| flex_date.date)
 }
 
-fn task_display_title(note: &Note) -> String {
+pub(super) fn task_display_title(note: &Note) -> String {
     let title = note.title.trim();
     if !title.is_empty() || note.is_pin_locked() {
         return title.to_string();

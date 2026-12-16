@@ -220,6 +220,27 @@
   overflow: visible;
 }
 
+/* Heading date (components/ListRowHeadingDate): ends the title line. The title and the badges
+   wrap before it moves, so dates line up down the list. */
+.list-row__heading:has(.list-row__heading-date) {
+  container: list-row-facts / inline-size;
+  flex-wrap: nowrap;
+}
+
+/* With a date on the line the title shrinks rather than pushing the date to the next line. */
+.list-row__heading:has(.list-row__heading-date) > .list-row__title {
+  flex: 1 1 0;
+}
+
+.list-row__heading > .list-row__heading-date {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .list-row__date-full {
   display: none;
 }

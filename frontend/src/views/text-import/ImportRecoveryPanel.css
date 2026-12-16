@@ -10,7 +10,7 @@
   background: var(--color-surface);
 }
 
-.ti-root > .ti-recovery {
+.ti-scroll > .ti-recovery {
   margin: var(--sp-3) var(--sp-6) 0;
 }
 

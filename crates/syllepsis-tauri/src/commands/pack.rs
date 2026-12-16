@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::app::pack::{
-    self as app, ExportSpec, ImportOptions, ImportPreview, ImportReport, LockedNoteHandling,
+    self as app, ExportPreview, ExportSpec, ImportOptions, ImportPreview, ImportReport,
+    LockedNoteHandling,
 };
 use syllepsis_core::pack::{Pack, PackManifest};
 
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::{lock_book, with_book, with_book_on_worker};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
 use crate::commands::export::write_export;
 use crate::commands::picked_file_localizer::{localize_picked_file, PickedFileConsumer};
@@ -54,6 +55,19 @@ pub fn export_pack(
         manifest: pack.manifest,
         skipped_locked_notes,
     })
+}
+
+/// Count what `spec` would put in a pack and what it would leave out. Needs no unlocked session:
+/// it reads no locked text. On a worker, since the form asks again at every choice.
+#[tauri::command]
+pub async fn preview_pack_export(
+    app_handle: AppHandle,
+    spec: ExportSpec,
+) -> Result<ExportPreview, String> {
+    with_book_on_worker(app_handle, move |_app, _state, book| {
+        app::preview_export(book, &spec).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Read a pack file and dry-run it against the open book (per-note status + category suggestions).

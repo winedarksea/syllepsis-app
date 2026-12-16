@@ -3,6 +3,7 @@
 
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
+import { citableNoteSourceOf, sourceBadgeLabel } from '../lib/noteSource';
 import { CollectedExcerpt } from './CollectedExcerpt';
 import { COLLECTED_ORIGIN_LABELS } from './collectedNotesStore';
 import type { LoadedCollectedNote } from './loadCollectedNotes';
@@ -24,12 +25,13 @@ interface CollectedEntryRowProps {
 export function CollectedEntryRow({ loaded, onOpen, onPeek, onRemove, onMoveUp, onMoveDown, listLocked }: CollectedEntryRowProps) {
   const titleId = useId();
   const { title } = loaded;
+  const source = citableNoteSourceOf(loaded.note);
   const linksToWholeNote = loaded.passageTarget?.kind === 'note';
   return (
-    <li className="collected-entry" aria-labelledby={titleId}>
+    <li className={source ? 'collected-entry collected-entry--source' : 'collected-entry'} aria-labelledby={titleId}>
       <h3 className="collected-entry__title" id={titleId}>{title}</h3>
       <p className="collected-entry__origin">
-        {COLLECTED_ORIGIN_LABELS[loaded.entry.origin]}
+        {source ? `Source: ${sourceBadgeLabel(source)}` : 'My note'} · {COLLECTED_ORIGIN_LABELS[loaded.entry.origin]}
         {linksToWholeNote && ' · Links to the whole note'}
       </p>
       <CollectedExcerpt loaded={loaded} />

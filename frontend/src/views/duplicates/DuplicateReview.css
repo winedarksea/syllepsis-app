@@ -130,6 +130,10 @@
   color: var(--color-text-secondary);
   margin-bottom: var(--sp-3);
 }
+.dr-relation__wording {
+  display: block;
+  color: var(--color-heading);
+}
 .dr-passages-error {
   font-size: var(--font-size-meta);
   color: var(--color-error);

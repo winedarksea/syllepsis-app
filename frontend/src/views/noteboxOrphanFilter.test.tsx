@@ -28,7 +28,8 @@ vi.mock('../lib/placementApi', () => ({
 }));
 
 vi.mock('../lib/noteboxBadgesApi', () => ({
-  noteboxBadgesApi: { noteboxBadges: vi.fn(async () => ({})), recordNoteOpen: vi.fn(), noteboxOrphans: vi.fn() },
+  noteboxBadgesApi: { noteboxBadges: vi.fn(async () => ({})), recordNoteOpen: vi.fn(), noteboxOrphans: vi.fn(),
+    noteboxOftenOpened: vi.fn(async () => ({ note_ids: ['note-linked'], min_opens: 8, window_days: 30 })) },
 }));
 
 const ORPHAN_NOTE = unlockedNote({ id: 'note-orphan', title: 'Lonely note', sorted: false });
@@ -48,6 +49,7 @@ beforeEach(() => {
   ));
   vi.mocked(api.getBookConfig).mockResolvedValue({ notebox_badges: { enabled: false } } as BookConfig);
   vi.mocked(noteboxBadgesApi.noteboxOrphans).mockReset();
+  vi.mocked(noteboxBadgesApi.noteboxOftenOpened).mockClear();
   vi.mocked(noteboxBadgesApi.noteboxOrphans).mockResolvedValue(ORPHAN_SUMMARY);
 });
 
@@ -122,6 +124,20 @@ describe('Notebox orphan filter', () => {
     openFilters();
 
     expect(await screen.findByLabelText('No incoming links or category (2)')).toBeTruthy();
+  });
+
+  it('lists the notes opened often on this device, naming the threshold core used', async () => {
+    render(<UnsortedQueue />);
+    await screen.findByText('Linked note');
+    expect(noteboxBadgesApi.noteboxOftenOpened).not.toHaveBeenCalled();
+
+    openFilters();
+    fireEvent.click(await screen.findByLabelText('Often opened on this device (8+ times in 30 days)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(screen.getByText('Linked note')).toBeTruthy();
+    expect(screen.queryByText('Lonely note')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Filters \(1\)/ })).toBeTruthy();
   });
 
   it('counts the orphan filter as an active filter, and not by default', () => {

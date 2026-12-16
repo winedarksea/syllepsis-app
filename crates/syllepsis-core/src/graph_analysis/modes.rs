@@ -93,6 +93,7 @@ impl SemanticGraphCorpus {
             clusters: clusters.clone(),
             semantic_edges: semantic_edges.clone(),
             prior_edges,
+            link_edges: self.link_edges.clone(),
             provider: GraphProviderMetadata {
                 id: self.provider_id.clone(),
                 semantic: self.provider_is_semantic(),

@@ -301,6 +301,14 @@
   border-top: 1px solid var(--color-secondary);
 }
 
+.gv-legend-line.semantic {
+  border-top-style: dashed;
+}
+
+.gv-legend-line.link {
+  border-top: 2px solid var(--color-text);
+}
+
 .gv-legend-line.prior {
   border-top: 2px solid var(--color-accent);
 }

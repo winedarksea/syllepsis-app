@@ -47,6 +47,7 @@ impl SemanticGraphCorpus {
             clusters: clusters.clone(),
             semantic_edges: semantic_edges.clone(),
             prior_edges: prior_edges(&self.notes),
+            link_edges: self.link_edges.clone(),
             provider: GraphProviderMetadata {
                 id: self.provider_id.clone(),
                 semantic: false,
@@ -71,6 +72,7 @@ pub(super) fn empty_result(mode: GraphMode, provider_id: &str) -> GraphAnalysisR
         clusters: Vec::new(),
         semantic_edges: Vec::new(),
         prior_edges: Vec::new(),
+        link_edges: Vec::new(),
         provider: GraphProviderMetadata {
             id: provider_id.into(),
             semantic: provider_id != LEXICAL_HASHING_PROVIDER_ID,

@@ -1,0 +1,86 @@
+/* Named-value rows (ValueRow.tsx) and the ruled list they share with SwitchRow. */
+.value-rows > * {
+  border-block-end: var(--stroke-hairline) solid var(--color-divider);
+}
+
+.value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: start;
+}
+
+.value-row__label {
+  flex: 0 1 auto;
+}
+
+.value-row--button .value-row__label {
+  flex: none;
+}
+
+/* A dropdown that reads as the row's value, against the row's end. */
+.value-row__select {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  min-block-size: var(--btn-height);
+  padding-inline: var(--sp-2) 0;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  text-align: end;
+  text-align-last: end;
+  text-overflow: ellipsis;
+}
+
+.value-row__select:disabled {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .value-row__select:not(:disabled):hover { border-color: var(--color-border); }
+  .value-row--button:hover { color: var(--color-accent); }
+}
+
+@media (pointer: coarse) {
+  .value-row__select { min-block-size: var(--touch-target-min); }
+}
+
+.value-row__value {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value-row__chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+
+.value-row__chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+.value-row__description {
+  margin: 0;
+  padding-block-end: var(--sp-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-tight);
+}
+
+.value-row__content {
+  padding-block-end: var(--sp-3);
+}

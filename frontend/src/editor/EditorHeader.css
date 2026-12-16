@@ -118,7 +118,8 @@
 .editor-header.is-compact :is(.editor-header-leading, .editor-header-actions) { gap: var(--sp-1); }
 .editor-header.is-compact .editor-title { width: 0; padding-inline: var(--sp-1); text-overflow: ellipsis; }
 .editor-header.is-compact .editor-title:focus { text-overflow: clip; }
-/* While editing, the heading holds the editable title; the header keeps the same line as text. */
+/* The phone header's text: where Back goes while the editable title is on screen below, and the
+   title itself once that has scrolled away. */
 .editor-header-title-text {
   flex: 1 1 0;
   min-width: 0;
@@ -139,6 +140,18 @@
   inline-size: var(--touch-target-min);
   min-inline-size: var(--touch-target-min);
   padding: 0;
+}
+/* The destination is part of the Back button, so tapping the words goes there too. */
+.editor-header.is-compact .editor-header-back--named {
+  flex: 1 1 0;
+  justify-content: flex-start;
+  padding-inline: var(--sp-3) 0;
+}
+.editor-header-back--named .editor-header-title-text {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  text-align: start;
+  color: var(--color-text);
 }
 .editor-header.is-compact .editor-header-mode-trigger {
   padding-inline: var(--sp-1);

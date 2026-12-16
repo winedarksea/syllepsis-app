@@ -586,7 +586,6 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - **Compare with draft** (p2): put a found passage beside the draft and preview adding or replacing text. Two whole notes can be compared; a passage and a draft cannot.
 - **Find an existing note from a category** (p3). Nothing can open Search already filtered to a category.
 - **Fiction references** (p5): from a scene, peek at a character's latest timeline entry, map location or voice examples.
-- **Durable completion changelog** (p7): dated completion, handoff and reopening events. The log shows only tasks that are done now.
 - **Book-and-note links across books**, and a route from a task to research in another book (p9, p10). Deferred since 2026-12-13.
 - **Permanent collections** (p9). The review asks to validate demand with the temporary list first.
 
@@ -604,15 +603,28 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - Core does not treat `<!-- -->` as a comment: a checklist item inside one counts and can show as the next item.
 - The unused-category cleanup can delete a category when its only note has it removed.
 - A question deleted through sync may stay in another device's local sync trash (not investigated).
-- A follow-up that was half saved can be resumed only until the app restarts.
-- Importing a pack as a new book (`PacksView.tsx`) swaps books without waiting for pending note saves or checklist ticks.
 - "After existing note" import: a retried remainder chains to the same previous note as the first batch, not to the last one saved (read in `commit.rs`, not reproduced).
 - `finish_task_with_follow_up` returns an empty `hidden_by_categories`; the UI reads the note back.
 - Passage links: a hit does not say whether its heading repeats, so the note is read on hover or focus. A flag on `SearchHitPassage` would remove that read.
 - A note PIN-locked after a search keeps its title in a link copied from those results.
-- The comparison highlights matching passages, not the words that differ.
 - Collect is not offered in the graph's timeline mode. Two passages from one section give two identical links.
-- Split tools in the outline: phones show no outline, so they keep only the More menu. Headings nested in a list or quote are offered as split points and may leave a bare `- ` behind (read in `split_points.rs`, not run). Each outline heading adds a Tab stop.
-- Graph redraw speed with edge dimming is unmeasured on a large graph and on the A03s.
+- Split tools in the outline: headings nested in a list or quote are offered as split points and may leave a bare `- ` behind (read in `split_points.rs`, not run). Each outline heading adds a Tab stop.
 
 **Device checks:** long-press text selection in Book View; copying passage links in WKWebView and the Android WebView; keyboard focus after Add my note; `crypto.subtle` for "Text changed"; Back and the checklist sheet on the A03s.
+
+# OPEN AFTER THE 2026-12-15 DESIGN REVIEW (all twelve pages)
+
+**Review items not built (separate engineering):**
+- **Links across books** (p9): a stable book + note link from a task to research, with an unavailable state that never shows a cached title.
+- **Desktop concept** (p11): per-book shortcut to the view returned to most, a pinned reference beside a scene (last appearance, voice sample), a task book that opens on the Board and can hide the To place count, and shortcuts to the last cluster or a saved search.
+- **AI fact-check from Compare** and **category suggestions for a reviewed group of notes** (p7).
+
+**Leftovers:**
+- "New linked note": if the app restarts before you go back, the link keeps the text "New note". The link still works.
+- Graph link edges follow links to notes that still exist. A link to a note since merged into another draws no line, though opening it works.
+- Excerpts in the Graph's list are read one note at a time as rows scroll into view; not measured on a large cluster on the A03s.
+- The reviewer's proposed user tests (p12) have not been run.
+- While too few notes are embedded, the Graph re-runs the whole analysis every 3 seconds and redraws, even when nothing changed (`GraphView.tsx`). It could poll the embedded count instead.
+- A pan redraws every node and cluster outline each frame (`GraphCanvas.tsx`); only the edges are memoized.
+- Graph on the A03s with the 1,570-note stress book (about 15,000 similarity lines): a redraw takes 0.05–2 s while notes are being indexed (over 20 s before `stroke-opacity`). Drawing the similarity lines on a canvas, or fewer of them, would make it smooth.
+- After Back from a new linked note, the phone keyboard stays closed until you tap, though the caret is in place.

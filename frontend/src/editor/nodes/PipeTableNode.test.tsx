@@ -17,6 +17,7 @@ import { PipeTableNode } from './PipeTableNode';
 import { PluginBlockNode } from './PluginBlockNode';
 import { useToastStore } from '../../lib/toastStore';
 import { $exportNoteMarkdown, $importNoteMarkdown, noteMarkdownTransformers } from '../noteMarkdown';
+import { chooseTableMenuItem } from '../tableGridMenuTestHelpers';
 
 const transformers = noteMarkdownTransformers([]);
 const editorHolder: { editor: LexicalEditor | null } = { editor: null };
@@ -105,11 +106,11 @@ describe('pipe table block in edit mode', () => {
     await screen.findByDisplayValue('Name');
     const block = gridOf('Name');
     fireEvent.focus(within(block).getByDisplayValue('Name'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Insert column right' }));
+    chooseTableMenuItem('Column', 'Insert column right', block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name |  | Qty |\n| :--- | --- | ---: |\n| apples |  | 3 |');
     fireEvent.focus(within(block).getByDisplayValue('Name'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete selected column' }));
+    chooseTableMenuItem('Column', /^Delete column/, block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('|  | Qty |\n| --- | ---: |\n|  | 3 |');
   });
@@ -119,11 +120,11 @@ describe('pipe table block in edit mode', () => {
     await screen.findByDisplayValue('apples');
     const block = gridOf('apples');
     fireEvent.focus(within(block).getByDisplayValue('Name'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Insert row below' }));
+    chooseTableMenuItem('Row', 'Insert row below', block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n|  |  |\n| apples | 3 |');
     fireEvent.focus(within(block).getByDisplayValue('apples'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete selected row' }));
+    chooseTableMenuItem('Row', /^Delete row/, block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n|  |  |');
   });
@@ -136,10 +137,11 @@ describe('pipe table block in edit mode', () => {
     expect(document.activeElement).toBe(screen.getByDisplayValue('1'));
 
     // The at-cell controls act on the table whose cell was focused, not on the other one.
-    fireEvent.click(within(gridOf('x')).getByRole('button', { name: 'Delete selected row' }));
+    chooseTableMenuItem('Row', /^Delete row/, gridOf('x'));
     await settleEditorUpdates();
     expect(exportedBody()).toBe(`Intro\n\n${FIRST_TABLE}\n\nBetween\n\n| x | y |\n| --- | --- |`);
-    expect(within(gridOf('apples')).getByRole('button', { name: 'Delete selected row' })).toHaveProperty('disabled', true);
+    // The other table has no chosen cell, so it offers no Row menu to act with.
+    expect(within(gridOf('apples')).queryByRole('button', { name: 'Row' })).toBeNull();
   });
 
   it('keeps arrow keys in the grid from reaching the note editor', async () => {
@@ -167,7 +169,7 @@ describe('pipe table block in edit mode', () => {
     renderNoteBody(FIRST_TABLE);
     await screen.findByDisplayValue('apples');
     const block = gridOf('apples');
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete last row' }));
+    chooseTableMenuItem('Table', /^Delete last row/, block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |');
     const undoToast = useToastStore.getState().queuedToasts.at(-1)!;
@@ -181,7 +183,7 @@ describe('pipe table block in edit mode', () => {
     renderNoteBody(FIRST_TABLE);
     await screen.findByDisplayValue('Qty');
     const block = gridOf('Qty');
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete last column' }));
+    chooseTableMenuItem('Table', /^Delete last column/, block);
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name |\n| :--- |\n| apples |');
     const undoToast = useToastStore.getState().queuedToasts.at(-1)!;
@@ -207,12 +209,14 @@ describe('pipe table block in edit mode', () => {
 
   it('shows the source on request, and opens a table it cannot round-trip as source only', async () => {
     renderNoteBody(`${FIRST_TABLE}\n\nText\n\n| a | b |\n| --- |`);
-    const sourceToggles = await screen.findAllByRole('button', { name: 'Source' });
+    expect(await screen.findByText('This table can only be edited as Markdown.')).toBeTruthy();
     expect(screen.getAllByRole('textbox', { name: 'Markdown table' })).toHaveLength(1);
-    expect(sourceToggles[1]).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: 'Show as grid' })).toBeNull();
 
-    fireEvent.click(sourceToggles[0]);
+    chooseTableMenuItem('Table', 'Edit as Markdown');
     const sources = screen.getAllByRole('textbox', { name: 'Markdown table' }) as HTMLTextAreaElement[];
     expect(sources.map((source) => source.value)).toEqual([FIRST_TABLE, '| a | b |\n| --- |']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show as grid' }));
+    expect(screen.getByDisplayValue('apples')).toBeTruthy();
   });
 });

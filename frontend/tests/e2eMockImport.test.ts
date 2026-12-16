@@ -48,7 +48,8 @@ test('import_batches counts kept-as-reference and trashed notes as reviewed, and
   assert.equal(batch.total_count, 4);
   assert.equal(batch.reviewed_count, 2);
   assert.deepEqual(batch.reviewed, { placed_in_book: 0, kept_as_reference: 1, merged_into_another_note: 0, trashed: 1 });
-  // The first note and its exact repeat each contain the other's wording.
-  assert.deepEqual(batch.possible_repeat_note_ids, [first, repeat].sort());
+  // The first note and its exact repeat each contain the other's wording: one pair, listed once.
+  assert.deepEqual(batch.possible_repeats.map(({ note_id, match_note_id }) => [note_id, match_note_id].sort()), [[first, repeat].sort()]);
+  assert.equal(batch.possible_repeats[0].match_is_same_pair, true);
   assert.equal(batch.uncategorized_count, 0);
 });

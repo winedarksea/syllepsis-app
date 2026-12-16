@@ -120,6 +120,7 @@ function CollectedNotesPanel() {
         )}
       </>}
     >
+      <p className="collected-notes-panel__hint">Kept for this session only. Draft a note to keep the list.</p>
       {panelLoad.status === 'loading' && <p className="collected-notes-panel__notice" role="status">Reading the collected notes…</p>}
       {panelLoad.status === 'failed' && <>
         <DescribedErrorMessage error={panelLoad.error} prefix="Could not check the collected notes: " />

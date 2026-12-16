@@ -15,6 +15,8 @@ export interface HighlightedPassage {
 export interface BodySegment {
   text: string;
   isMatch: boolean;
+  /** Words the other note does not have here; set only where true. */
+  isDifference?: true;
 }
 
 /** A marked run as string indices into the body: `[start, end)`. */
@@ -36,23 +38,25 @@ export function mergedMatchSpans(body: string, passages: HighlightedPassage[]): 
   return merged;
 }
 
-/** `body[windowStart, windowEnd)` cut into plain and marked runs by `spans` (clipped to the window). */
-export function segmentsWithin(body: string, spans: MatchSpan[], windowStart: number, windowEnd: number): BodySegment[] {
-  const segments: BodySegment[] = [];
-  let cursor = windowStart;
-  for (const [spanStart, spanEnd] of spans) {
-    const start = Math.max(spanStart, windowStart);
-    const end = Math.min(spanEnd, windowEnd);
-    if (start >= end) continue;
-    if (start > cursor) segments.push({ text: body.slice(cursor, start), isMatch: false });
-    segments.push({ text: body.slice(start, end), isMatch: true });
-    cursor = end;
-  }
-  if (cursor < windowEnd) segments.push({ text: body.slice(cursor, windowEnd), isMatch: false });
-  return segments;
+/** `body[windowStart, windowEnd)` cut into plain and marked runs by `spans`, and those again where
+ * `differenceSpans` begin and end (all clipped to the window). */
+export function segmentsWithin(
+  body: string, spans: MatchSpan[], windowStart: number, windowEnd: number, differenceSpans: MatchSpan[] = [],
+): BodySegment[] {
+  const cuts = new Set([windowStart, windowEnd]);
+  for (const cut of [...spans, ...differenceSpans].flat()) if (cut > windowStart && cut < windowEnd) cuts.add(cut);
+  const orderedCuts = [...cuts].sort((left, right) => left - right);
+  const covers = (candidates: MatchSpan[], start: number) => candidates.some(([from, to]) => from <= start && start < to);
+  return orderedCuts.slice(0, -1).map((start, index) => ({
+    text: body.slice(start, orderedCuts[index + 1]),
+    isMatch: covers(spans, start),
+    ...(covers(differenceSpans, start) && { isDifference: true as const }),
+  }));
 }
 
 /** The body cut into plain and marked runs; overlapping and touching passages merge into one. */
-export function highlightSegments(body: string, passages: HighlightedPassage[]): BodySegment[] {
-  return segmentsWithin(body, mergedMatchSpans(body, passages), 0, body.length);
+export function highlightSegments(
+  body: string, passages: HighlightedPassage[], differences: HighlightedPassage[] = [],
+): BodySegment[] {
+  return segmentsWithin(body, mergedMatchSpans(body, passages), 0, body.length, mergedMatchSpans(body, differences));
 }

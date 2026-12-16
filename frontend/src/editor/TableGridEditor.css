@@ -51,33 +51,49 @@
   background: var(--color-surface);
 }
 
-/* Compact layouts: the focused cell's row label and column header, in place of the tools. */
-.table-cell-context-bar {
+/* One line above the grid (TableGridToolbar): never wraps, so choosing a cell does not move it. */
+.table-toolbar {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: var(--sp-2);
-  min-height: var(--touch-target-min);
-  padding: 0 var(--editor-gutter) var(--sp-1);
+  gap: var(--sp-1);
+  min-inline-size: 0;
 }
 
-.table-cell-context-line {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* In the editor area the toolbar is a row of a column, so it must not grow. */
+.table-editor-area > .table-toolbar {
+  flex: none;
+}
+
+.table-toolbar__button {
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
+}
+
+/* Text lines up with the grid's edge; the tap area still reaches past it. */
+.table-editor-area > .table-toolbar > .overflow-menu:first-child > .table-toolbar__button {
+  margin-inline-start: calc(-1 * var(--btn-padding-inline-sm));
+}
+
+.table-toolbar__cell {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text);
   font-size: var(--font-size-sm);
   font-weight: 600;
-  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.table-cell-context-bar .table-ctrl-btn {
-  flex-shrink: 0;
-  min-height: var(--touch-target-min);
+/* The cell the Row and Column menus act at, marked while focus is in a menu or elsewhere. */
+.table-editor-area .table-grid .table-grid-cell--active {
+  outline: var(--stroke-hairline) solid var(--color-border-focus);
+  outline-offset: -1px;
 }
 
-/* Cells a hovered or focused delete button would remove. A tint plus a dashed outline and
+/* Cells a highlighted delete item would remove. A tint plus a dashed outline and
    strike-through (not color alone) so the preview reads without telling hues apart. The four-class
    selectors outrank the header-row and inline-table cell backgrounds. */
 .table-editor-area .table-grid .table-grid-cell.table-grid-cell--deletion-preview {

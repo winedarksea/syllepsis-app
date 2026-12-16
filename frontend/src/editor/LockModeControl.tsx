@@ -1,13 +1,15 @@
 // Lifecycle lock selector for MetaPanel. Choosing a weaker mode (fact-check gate to unlock delay,
-// or "No lock") asks core to lower the lock; with a non-zero `privacy.confirmation_delay_hours`
+// or "None") asks core to lower the lock; with a non-zero `privacy.confirmation_delay_hours`
 // that only records a pending request, so this control shows when it takes effect and offers
 // Cancel (or "Finish" once due). Choosing a stronger mode applies at once.
 // Every lock action first saves the editor's unsaved text: once a note is locked its body only
 // changes through proposals, so text typed before the lock would otherwise never be written.
 
 import { useEffect, useState } from 'react';
+import { ValueSelectRow } from '../components/ValueRow';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/formatDate';
+import { EDITING_LOCK_LABELS } from './metaPanelOptions';
 import type { LockMode, NoteDto } from '../types';
 
 interface LockModeControlProps {
@@ -85,28 +87,28 @@ export function LockModeControl({ note, onPersistedChange, saveBeforeLockChange 
 
   return (
     <div className="dp-lock-control">
-      <select
-        className="dp-lock-select"
-        aria-label="Lock mode"
+      <ValueSelectRow
+        label="Editing lock"
         value={lock}
         disabled={lockBusy}
-        onChange={(e) => {
-          const nextLock = e.target.value as LockMode;
-          void runLockAction(() => api.setNoteLock(note.id, nextLock));
-        }}
-      >
-        <option value="none">No lock</option>
-        <option value="unlock_delay">
-          {configuredDelays ? `Unlock delay (${configuredDelays.proposalDelayHours} h)` : 'Unlock delay'}
-        </option>
-        <option value="fact_check_gate">Fact-check gate</option>
-      </select>
+        onChange={(nextLock: LockMode) => void runLockAction(() => api.setNoteLock(note.id, nextLock))}
+        options={[
+          { value: 'none', label: EDITING_LOCK_LABELS.none },
+          {
+            value: 'unlock_delay',
+            label: configuredDelays
+              ? `${EDITING_LOCK_LABELS.unlock_delay} (${configuredDelays.proposalDelayHours} h)`
+              : EDITING_LOCK_LABELS.unlock_delay,
+          },
+          { value: 'fact_check_gate', label: EDITING_LOCK_LABELS.fact_check_gate },
+        ]}
+      />
       {hasPendingUnlock && (
         <div className="dp-lock-pending" role="status">
           {unlockIsDue ? (
             <>
               <span>{requestLabel} request is due.</span>
-              <button disabled={lockBusy} onClick={() => void runLockAction(() => api.setNoteLock(note.id, requestTarget))}>
+              <button type="button" className="btn btn--sm" disabled={lockBusy} onClick={() => void runLockAction(() => api.setNoteLock(note.id, requestTarget))}>
                 {requestTarget === 'none' ? 'Finish unlock' : 'Finish change'}
               </button>
             </>
@@ -119,7 +121,7 @@ export function LockModeControl({ note, onPersistedChange, saveBeforeLockChange 
                   : `${requestLabel} requested — waiting for the confirmation delay`}
             </span>
           )}
-          <button disabled={lockBusy} onClick={() => void runLockAction(() => api.cancelNoteUnlockRequest(note.id))}>
+          <button type="button" className="btn btn--sm" disabled={lockBusy} onClick={() => void runLockAction(() => api.cancelNoteUnlockRequest(note.id))}>
             Cancel
           </button>
         </div>

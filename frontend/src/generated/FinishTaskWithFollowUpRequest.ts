@@ -17,4 +17,9 @@ new_items: Array<string>, categories: Array<string>,
 /**
  * The client's local `YYYY-MM-DD`, for the original's completion date.
  */
-today_date: string, };
+today_date: string, 
+/**
+ * Link a follow-up found by [`super::find_unfinished_follow_up`], which may have been edited
+ * since: never creates one, and its items as they are now need not match its record.
+ */
+links_saved_follow_up_only?: boolean, };

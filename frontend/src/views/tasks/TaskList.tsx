@@ -7,6 +7,7 @@ import type { NoteStatus, TaskEntry } from '../../types';
 import { TaskChecklistButton } from './TaskChecklistButton';
 import { TaskHandoffLines } from './TaskHandoffLines';
 import { TaskMetaLine } from './TaskMetaLine';
+import { TaskNextItemLine } from './TaskNextItemLine';
 import { TaskStatusMenu } from './TaskStatusMenu';
 import { taskDisplayTitle, type TaskListGroup, type TaskListGroupId } from './taskModel';
 
@@ -43,6 +44,7 @@ export function TaskList({
     <li key={task.id} className="list-row task-row" data-task-id={task.id} aria-busy={busyTaskId === task.id}>
       <button type="button" className="list-row__body task-row__open" onClick={() => onOpenTask(task.id)}>
         <span className="list-row__title">{taskDisplayTitle(task)}</span>
+        <TaskNextItemLine task={task} />
         <TaskMetaLine task={task} today={today} hiddenCategoryNames={hiddenCategoryNames} />
       </button>
       <div className="task-row__controls">

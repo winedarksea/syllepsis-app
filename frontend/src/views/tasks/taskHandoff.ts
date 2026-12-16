@@ -23,13 +23,13 @@ export function handoffIsCurrent(
   return !!handoff && !handoff.reopened && isFinishedTaskStatus(status);
 }
 
-/** "1 completed · 1 carried forward · 1 left behind · 1 new in follow-up"; zero counts are left out. */
+/** "1 completed · 1 copied · 1 left behind · 1 new"; zero counts are left out. */
 export function describeHandoffCounts(counts: HandoffCounts): string {
   return [
     counts.completed_count > 0 && `${counts.completed_count} completed`,
-    counts.carried_count > 0 && `${counts.carried_count} carried forward`,
+    counts.carried_count > 0 && `${counts.carried_count} copied`,
     counts.left_behind_count > 0 && `${counts.left_behind_count} left behind`,
-    counts.new_count > 0 && `${counts.new_count} new in follow-up`,
+    counts.new_count > 0 && `${counts.new_count} new`,
   ].filter(Boolean).join(FACT_SEPARATOR);
 }
 
@@ -39,6 +39,13 @@ export function describeContinuationCounts(counts: ContinuationCounts): string {
     counts.copied_count > 0 && `${counts.copied_count} copied`,
     counts.new_count > 0 && `${counts.new_count} new`,
   ].filter(Boolean).join(' + ');
+}
+
+/** "2 copied + 1 new · 0 left behind": what finishing now would do. Nothing left behind is said too,
+ * since that is what the writer checks before closing the task. */
+export function describeFollowUpOutcome(counts: { copied: number; added: number; leftBehind: number }): string {
+  const started = describeContinuationCounts({ copied_count: counts.copied, new_count: counts.added });
+  return `${started}${FACT_SEPARATOR}${counts.leftBehind} left behind`;
 }
 
 /** The finished task's line. After a reopening the counts are history, so only the fact and the

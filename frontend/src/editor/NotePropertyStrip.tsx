@@ -171,8 +171,9 @@ export function NotePropertyStrip({
           aria-label={describeChecklistProgress(fields.progress)}
           title={describeChecklistProgress(fields.progress)}
         >
-          <Icon name="checklist" size={STRIP_ICON_SIZE} />
-          {fields.progress.done}/{fields.progress.total}
+          {asRows
+            ? `${fields.progress.done} of ${fields.progress.total} done`
+            : <><Icon name="checklist" size={STRIP_ICON_SIZE} />{fields.progress.done}/{fields.progress.total}</>}
         </span>
       ))}
       <TaskHandoffLines

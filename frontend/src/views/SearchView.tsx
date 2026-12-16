@@ -301,7 +301,7 @@ export function SearchView() {
 
       {/* The carousel's bar holds the collected notes button when it is shown. */}
       {!filters.allBooks && highlightedHit
-        ? <RelatedCarousel noteId={highlightedHit.note_id} />
+        ? <RelatedCarousel noteId={highlightedHit.note_id} noteCategories={highlightedHit.categories} />
         : <CollectedNotesBar />}
     </div>
   );

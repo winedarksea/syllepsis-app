@@ -59,6 +59,25 @@ describe('MetaPanel fields', () => {
   });
 });
 
+describe('MetaPanel workflow controls', () => {
+  it('states the values while closed and gives each kind of choice its own control', () => {
+    const onChange = vi.fn();
+    const note = noteDto();
+    note.metadata.classification.starred = true;
+    renderMetaPanel({ note, onChange });
+    fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
+    expect(screen.getByRole('button', { name: 'Location None' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow Standard · Starred' }));
+
+    expect(screen.getByRole('button', { name: 'Standard' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('switch', { name: 'Starred' }).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByRole('combobox', { name: 'Editing lock' }) as HTMLSelectElement).selectedOptions[0].text).toBe('None');
+    fireEvent.click(screen.getByRole('switch', { name: 'Archived' }));
+    expect(onChange.mock.calls[0][0].metadata.lifecycle).toEqual({ archived: true });
+    expect(onChange.mock.calls[0][0].metadata.classification.starred).toBe(true);
+  });
+});
+
 describe('MetaPanel category combobox', () => {
   beforeEach(() => {
     vi.useRealTimers();
@@ -66,7 +85,7 @@ describe('MetaPanel category combobox', () => {
 
   function openCategories() {
     fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
-    fireEvent.click(screen.getByRole('button', { name: /categories/i }));
+    // Categories is the one section open at first.
     return screen.getByRole('combobox', { name: 'Add category' });
   }
 

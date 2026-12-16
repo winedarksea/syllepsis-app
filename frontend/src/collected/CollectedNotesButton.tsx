@@ -1,4 +1,4 @@
-// "Collected · 3": opens the collected notes panel. Shown only while something is collected, in
+// "Collected this session · 3" (the list is gone once the book closes): opens the collected notes panel. Shown only while something is collected, in
 // Search, beside Related notes and in the Graph's panel.
 
 import { openCollectedNotesPanel, useCollectedNotesStore } from './collectedNotesStore';
@@ -9,7 +9,7 @@ export function CollectedNotesButton() {
   if (count === 0) return null;
   return (
     <button type="button" className="btn btn--sm collected-notes-button" aria-haspopup="dialog" onClick={openCollectedNotesPanel}>
-      Collected · {count}
+      Collected this session · {count}
     </button>
   );
 }

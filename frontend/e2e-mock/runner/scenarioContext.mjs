@@ -200,6 +200,14 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     return page.getByRole('group', { name: 'Note properties' }).filter({ visible: true }).first();
   };
 
+  /** Picks an item from a table grid's "Table", "Row" or "Column" menu (the first grid shown). */
+  const chooseFromTableMenu = async (menuName, itemName) => {
+    await page.getByRole('group', { name: 'Table editing tools' }).first().getByRole('button', { name: menuName, exact: true }).click();
+    await settle(SETTLE_AFTER_MENU_MILLISECONDS);
+    await page.getByRole('menu', { name: `${menuName} actions` }).getByRole('menuitem', { name: itemName }).click();
+    await settle(SETTLE_AFTER_MENU_MILLISECONDS);
+  };
+
   /** The Tasks board column headed `columnLabel` (rendered on both layouts; hidden on phones
    * unless it is the selected one). */
   const taskBoardColumn = (columnLabel) => page.locator(`.task-board__column[aria-label="${columnLabel}"]`);
@@ -226,7 +234,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step, expectViewRendered, pageHeaderTitled,
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
     searchPassageButton, editorFindCountText, activeFindMatchPlacement, focusedElementName,
-    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, chooseTasksLayout, noteProperties, taskBoardColumn, mockState,
+    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, chooseTasksLayout, noteProperties, chooseFromTableMenu, taskBoardColumn, mockState,
     triggerAndroidBack, androidEvents,
   };
 }

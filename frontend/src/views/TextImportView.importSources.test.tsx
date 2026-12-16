@@ -2,11 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
-import { TEXT_ONLY_SOURCE_LABEL } from './text-import/ImportControls';
+import { TEXT_FILE_FORMATS_LABEL } from './text-import/ImportControls';
 import { emptyImportDraft, stashImportDraft } from './text-import/importDraftStash';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import type { PluginDescriptor } from '../types';
-import { stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
+import { stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
@@ -25,6 +26,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
   readTextImportFile: vi.fn(),
 }));
 
@@ -36,8 +38,6 @@ vi.mock('../components/Icon', () => ({
 
 const PDF_PLUGIN_ID = 'pdf-import';
 const BOOK_PATH = '/books/field-notes';
-const PLUGIN_INTRO_FRAGMENT = 'or an import plugin, preview the split';
-const TEXT_ONLY_INTRO_FRAGMENT = 'Bring in text from a paste or a .txt or .md file';
 
 const importPlugin = (overrides: Partial<PluginDescriptor>): PluginDescriptor => ({
   id: PDF_PLUGIN_ID, name: 'PDF import', version: '0.1.0', description: '', kind: 'import_source',
@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe('TextImportView source choices', () => {
-  it('offers only the plugins that can run here, and the intro mentions plug-ins', async () => {
+  it('offers only the plugins that can run here', async () => {
     await renderWithPlugins([
       importPlugin({}),
       importPlugin({ id: 'android-ocr', name: 'Android OCR', can_import_here: false }),
@@ -77,17 +77,14 @@ describe('TextImportView source choices', () => {
     expect(screen.getByRole('option', { name: 'PDF import (.pdf)' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: /Android OCR/ })).toBeNull();
     expect(screen.queryByRole('option', { name: /Off import/ })).toBeNull();
-    expect(screen.getByText(new RegExp(PLUGIN_INTRO_FRAGMENT))).toBeTruthy();
   });
 
-  it('replaces the picker with a text-only label when no plugin can run here', async () => {
+  it('offers no picker, only the text file formats, when no plugin can run here', async () => {
     await renderWithPlugins([importPlugin({ can_import_here: false })]);
 
     expect(screen.queryByRole('option', { name: 'Paste or text file' })).toBeNull();
     expect(screen.queryByRole('option', { name: /PDF import/ })).toBeNull();
-    expect(screen.getByText(TEXT_ONLY_SOURCE_LABEL)).toBeTruthy();
-    expect(screen.getByText(new RegExp(TEXT_ONLY_INTRO_FRAGMENT))).toBeTruthy();
-    expect(screen.queryByText(new RegExp(PLUGIN_INTRO_FRAGMENT))).toBeNull();
+    expect(screen.getByText(TEXT_FILE_FORMATS_LABEL)).toBeTruthy();
   });
 
   it('keeps a stashed plugin source that is still runnable here', async () => {
@@ -111,7 +108,7 @@ describe('TextImportView source choices', () => {
 
     await renderWithPlugins([importPlugin({ enabled: false, can_import_here: false })]);
 
-    expect(screen.getByText(TEXT_ONLY_SOURCE_LABEL)).toBeTruthy();
+    expect(screen.getByText(TEXT_FILE_FORMATS_LABEL)).toBeTruthy();
     expect(screen.getByDisplayValue(pastedText)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Choose PDF import/ })).toBeNull();
 

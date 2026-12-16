@@ -7,7 +7,7 @@ Sorted notes rendered as a single continuous document. The primary reading and w
 
 - **Contents** lists chapters indented by depth and highlights the current one.
 - **Arrange** (beside Contents) lists each chapter's notes with Move up, Move down and Move… (the Place in book dialog). Every move is checked first with the backend's placement preview. The neighbour preview is shown before anything is written, and a move that would also re-point notes the user was not shown is refused. Undo is offered in a toast. Drag is not built yet. Each chapter also links to "n unplaced notes tagged #x", which opens the Notebox focused on that category.
-- **Completion log** (header overflow menu) is read-only. It lists finished tasks grouped by completion date, with Cancelled kept separate.
+- **Completion log** (header overflow menu) is read-only. It lists finished tasks grouped by completion date, with Cancelled kept separate, and keeps the dated history of completions, handoffs and reopenings.
 
 ### Hybrid Book-Tree-Graph View (large screens)
 Sorted notes in the main column; unsorted notes linked by shared categories branching off to the side. The side panel scrolls independently from the book column. Requires careful design given potentially many linked unsorted notes.
@@ -20,9 +20,11 @@ Notes as nodes with four organization lenses:
 - **Communities** emphasizes local semantic neighborhoods and community detection to reveal tightly connected interests.
 - **Density** identifies well-developed semantic regions while marking isolated notes as outliers.
 
-Semantic-similarity edges are controlled by an interactive threshold; explicit prior relationships remain visible with a distinct stronger line. Cluster regions are exploratory and never rewrite categories or note relationships. The canvas supports pan, zoom, title visibility controls, and advanced tuning for the active analysis mode.
+Semantic-similarity edges are dashed and controlled by an interactive threshold. Links written in a note's text are solid lines, and book order has its own color. A link to a hidden, locked or deleted note draws nothing. Cluster regions are exploratory and never rewrite categories or note relationships. The canvas supports pan, zoom, title visibility controls, and advanced tuning for the active analysis mode.
 
-Clicking a note or cluster selects it; opening it is an explicit button. The selected cluster's members are listed in a keyboard-reachable panel, with why each one belongs there. The camera and selection survive a trip to the editor and Back, per book, in memory. "Name this cluster" previews and then adds a category to every member, with a per-note report. It never changes book order.
+Clicking a note or cluster selects it; opening it is an explicit button. With a selection, notes away from it are dimmed. The selected cluster's members are listed in a keyboard-reachable panel, each with an excerpt, why it belongs there and what it is (Procedure, Table…). The camera and selection survive a trip to the editor and Back, per book, in memory. "Name this cluster" previews and then adds a category to every member, with a per-note report. It never changes book order.
+
+**Collect** gathers notes and passages from Search, Related and the Graph for the current session only. "Draft with n links" writes one note that links them, with imported sources listed apart from your own notes and carrying their page.
 
 ### Category View
 Starts at the category level rather than the note level. Users browse categories first and drill into notes from there.
@@ -76,6 +78,14 @@ Phones and narrow windows keep the overlay instead.
 Import keeps a resumable draft per book, in memory. A part-way failure stays on Import with edits intact, and a retry sends only the unsaved items under the same import batch. The preview has a section index. Over 60 notes it opens as groups (one per section, or runs of 50 notes without headings) with counts and the first and last note; one group opens at a time, and a category can go to a whole group or to the notes ticked in it. Duplicate hints peek at the matching note, labelled "In this import" or "Already in the book".
 
 **Import as source** marks the notes as external material, recording the title, kind, file name and page range. Source notes show a badge such as "Chen et al. · PDF · p. 12". Clicking the badge lists everything from that source. Their commentary is labelled "My notes on this source", and a peek offers "Insert citation".
+
+### Writing: linked notes and headings
+**Insert ▸ New linked note** starts a separate thought from the caret. The open note is saved first, then the new note is made with a suggested (removable) category, linked at the caret and opened. A failed save starts nothing. Back returns to the sentence, with the link named after the new note and the caret after it. With text selected, Insert also offers **Extract selection…**.
+
+On phones the header names the place Back goes to until the note's own title scrolls away, so only one title shows. **Headings…** (More menu) lists the headings to jump to or split at. The Related strip sits below the text, never over it.
+
+### Knowledge Packs
+Export starts with what will leave the book: chosen categories or the whole book, with the note count and exclusions from the exporter's own rules. PIN-locked notes are skipped unless you confirm readable copies. Import separates **Merge into this book**, which lists local edits first and skips them by default, from **Create new book…**, which waits for pending writes and stays put if one fails.
 
 ### Related Carousel
 A note is displayed with similar notes surrounding it — similarity ranked by vector distance, with category membership used as an upweight.

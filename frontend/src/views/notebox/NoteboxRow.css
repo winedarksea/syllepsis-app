@@ -97,3 +97,8 @@
 .notebox-row--selected .notebox-row__check {
   color: var(--color-accent);
 }
+
+.notebox-row > .task-handoff-lines {
+  padding-block-end: var(--sp-2);
+  padding-inline: var(--list-gutter);
+}

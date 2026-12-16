@@ -71,6 +71,7 @@ export interface TextImportApiMocks {
   checkTextImportDuplicates: MockFn;
   cancelTextImportDuplicateChecks: MockFn;
   importBatches: MockFn;
+  readImportRecoveryCopy: MockFn;
 }
 
 /** Default resolved values for a mounted TextImportView; call from `beforeEach`. */
@@ -85,18 +86,10 @@ export function stubTextImportApiDefaults(apiMocks: TextImportApiMocks) {
   apiMocks.commitTextImport.mockResolvedValue(commitReport({}) as never);
   apiMocks.cancelTextImportDuplicateChecks.mockResolvedValue(undefined as never);
   apiMocks.importBatches.mockResolvedValue([] as never);
+  apiMocks.readImportRecoveryCopy.mockResolvedValue(null as never);
   apiMocks.checkTextImportDuplicates.mockResolvedValue(
     { items: [], semantic_unavailable_reason: null, notes_compared_by_wording_only: 0 } as never,
   );
-}
-
-/** jsdom here exposes no usable localStorage; the AI prompt override reads it on mount. */
-export function stubInMemoryLocalStorage(stubGlobal: (name: string, value: unknown) => unknown) {
-  const storedValues = new Map<string, string>();
-  stubGlobal('localStorage', {
-    getItem: (key: string) => storedValues.get(key) ?? null,
-    setItem: (key: string, value: string) => storedValues.set(key, value),
-  });
 }
 
 export const AVAILABLE_IMPORT_SPLIT_ROUTE = {

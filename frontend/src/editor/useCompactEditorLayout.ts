@@ -12,7 +12,10 @@ function keepFocusedWritingSurfaceVisible(editor: HTMLDivElement) {
 
   const contentBounds = content.getBoundingClientRect();
   const focusedBounds = focused.getBoundingClientRect();
-  if (focusedBounds.bottom > contentBounds.bottom || focusedBounds.top < contentBounds.top) {
+  // A phone's Edit body has no scroller of its own: it runs past the fold by design, and only the
+  // caret below needs to be in view.
+  const bodyScrollsWithContent = focused.isContentEditable && getComputedStyle(focused).overflowY === 'visible';
+  if (!bodyScrollsWithContent && (focusedBounds.bottom > contentBounds.bottom || focusedBounds.top < contentBounds.top)) {
     content.scrollTop += focusedBounds.top - contentBounds.top;
   }
 
@@ -24,11 +27,12 @@ function keepFocusedWritingSurfaceVisible(editor: HTMLDivElement) {
   caret.setEnd(focusNode, selection.focusOffset);
   caret.collapse(false);
   const caretBounds = caret.getBoundingClientRect();
-  const writingBounds = focused.getBoundingClientRect();
+  const writingScroller = bodyScrollsWithContent ? content : focused;
+  const writingBounds = writingScroller.getBoundingClientRect();
   if (caretBounds.height && caretBounds.bottom > writingBounds.bottom) {
-    focused.scrollTop += caretBounds.bottom - writingBounds.bottom;
+    writingScroller.scrollTop += caretBounds.bottom - writingBounds.bottom;
   } else if (caretBounds.height && caretBounds.top < writingBounds.top) {
-    focused.scrollTop += caretBounds.top - writingBounds.top;
+    writingScroller.scrollTop += caretBounds.top - writingBounds.top;
   }
 }
 

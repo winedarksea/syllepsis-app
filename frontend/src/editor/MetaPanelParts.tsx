@@ -5,6 +5,8 @@ import { useId } from 'react';
 import { Icon } from '../components/Icon';
 import type { FlexDate, NoteEmbeddingDetails } from '../types';
 
+const SECTION_CHEVRON_ICON_SIZE = 18;
+
 function flexDateValue(d?: FlexDate): string {
   return d?.date ? d.date.slice(0, 10) : '';
 }
@@ -44,9 +46,9 @@ export function AdvancedContent({ embeddingDetails }: { embeddingDetails: NoteEm
 }
 
 interface SectionHeadProps {
-  icon: string;
   label: string;
   isOpen: boolean;
+  /** The section's current value, readable while it is closed ("None", "Due Dec 16"). */
   summary?: string;
   onToggle: () => void;
 }
@@ -88,15 +90,15 @@ export function DateField({
   );
 }
 
-export function SectionHead({ icon, label, isOpen, summary, onToggle }: SectionHeadProps) {
+export function SectionHead({ label, isOpen, summary, onToggle }: SectionHeadProps) {
   return (
-    <button className="dp-section-head" onClick={onToggle} aria-expanded={isOpen}>
-      <Icon name={icon} size={14} className="dp-section-icon" />
-      <span className="meta-label">{label}</span>
-      {!isOpen && summary && <span className="dp-summary-pill">{summary}</span>}
+    <button type="button" className="dp-section-head" onClick={onToggle} aria-expanded={isOpen}>
+      {/* The space keeps label and value apart in the button's accessible name. */}
+      <span className="dp-section-label">{label}</span>{' '}
+      {!isOpen && summary && <span className="dp-section-value">{summary}</span>}
       <Icon
         name="chevron_right"
-        size={14}
+        size={SECTION_CHEVRON_ICON_SIZE}
         className={`dp-section-chevron${isOpen ? ' dp-section-chevron--open' : ''}`}
       />
     </button>

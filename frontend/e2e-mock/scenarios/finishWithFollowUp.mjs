@@ -65,11 +65,17 @@ export default {
       await dialog.waitFor({ state: 'visible' });
       const carried = await dialog.getByRole('checkbox').count();
       check('dialog: both unchecked items offered', carried === 2, `${carried} items`);
-      await dialog.getByLabel('New work (one item per line)').fill(TYPED_NEW_WORK);
-      const preview = await dialog.getByRole('region', { name: 'Follow-up preview' }).innerText();
-      check('dialog: preview shows carried and new work', preview.includes('Plot error by elevation') && preview.includes(TYPED_NEW_WORK), preview.slice(0, 120));
-      check('dialog: preview names the link back', preview.includes(`Follow-up to “${TASK_WITH_OPEN_ITEMS}”`));
+      await dialog.getByLabel('New work').fill(TYPED_NEW_WORK);
+      const outcome = await dialog.innerText();
+      check('dialog: says what the new task gets and that nothing is left behind', outcome.includes('New task · 2 copied + 1 new · 0 left behind'), outcome);
+      check('dialog: each item is listed once', (await dialog.innerText()).split('Plot error by elevation').length === 2);
       await shot('finish-dialog');
+      await dialog.getByRole('button', { name: 'Finish only…' }).click();
+      const confirmation = page.getByRole('dialog', { name: `Finish “${TASK_WITH_OPEN_ITEMS}” only?` });
+      check('finish only: names what stays unchecked', await confirmation.getByRole('listitem').count() === 2);
+      await shot('finish-only');
+      await confirmation.getByRole('button', { name: 'Back' }).click();
+      check('finish only, back: typed work is still there', await dialog.getByLabel('New work').inputValue() === TYPED_NEW_WORK);
     });
 
     await step('failed-create-keeps-task-open', async () => {
@@ -82,7 +88,7 @@ export default {
       check('failed create: original body untouched', record.body === bodyBefore);
       check('failed create: no follow-up', record.followUpIds.length === 0);
       check('failed create: dialog stays for a retry', await finishButton.isEnabled());
-      check('failed create: choices still open, since nothing was saved', await dialog.getByLabel('New work (one item per line)').isEnabled());
+      check('failed create: choices still open, since nothing was saved', await dialog.getByLabel('New work').isEnabled());
       await shot('finish-failed-create');
     });
 
@@ -94,7 +100,7 @@ export default {
       check('close failed: original still open', afterPartialFailure.status !== 'done');
       check('close failed: one follow-up saved', afterPartialFailure.followUpIds.length === 1);
 
-      check('close failed: no plain Done that would orphan it', await dialog.getByRole('button', { name: 'Mark done without follow-up' }).count() === 0);
+      check('close failed: no plain Done that would orphan it', await dialog.getByRole('button', { name: 'Finish only…' }).count() === 0);
       check('close failed: says the follow-up is saved', await dialog.getByText('The follow-up is already saved').isVisible());
       await shot('follow-up-saved-task-open');
 

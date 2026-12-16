@@ -23,7 +23,9 @@ mod import;
 mod import_categories;
 mod preview;
 
-pub use export::{build_pack, build_pack_with_key, export_pack, export_pack_with_key};
+pub use export::{
+    build_pack, build_pack_with_key, export_pack, export_pack_with_key, preview_export,
+};
 pub use import::{import_pack, import_pack_as_new_book};
 pub use preview::preview_import;
 
@@ -68,6 +70,20 @@ pub struct ExportSpec {
     /// How to handle PIN-locked notes that fall within the selection.
     #[serde(default)]
     pub locked_note_handling: LockedNoteHandling,
+}
+
+/// What a pack built from an [`ExportSpec`] would hold, and what would stay home, so the author
+/// can check both before a file is written. Counted by the exporter's own selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct ExportPreview {
+    pub notes: usize,
+    pub categories: usize,
+    /// PIN-locked notes the selection covers, whether skipped or included as readable copies.
+    pub locked_notes: usize,
+    /// Notes the selection covers that are hidden, or in a category that hides its notes.
+    pub hidden_notes: usize,
+    pub commentary: usize,
 }
 
 /// Read a pack file from disk (the import UI's first step).

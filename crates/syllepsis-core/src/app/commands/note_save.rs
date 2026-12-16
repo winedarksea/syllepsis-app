@@ -94,15 +94,18 @@ pub fn update_note_deferring_category_cleanup(
     // loaded before that cannot erase it, and no client can invent its counts. Restored before
     // the reopening check below, which marks it.
     note.metadata.handoff = stored.metadata.handoff.clone();
+    // Never in the DTO at all: the event for a status changed in this save is added below.
+    note.metadata.task_history = crate::app::tasks::known_task_events(&stored.metadata);
     // The book position changes only through the placement commands (`place_note`,
     // `remove_note_from_book`, `set_prior`, …), which also re-point successors. An editor DTO
     // still carrying the `prior` it loaded would otherwise undo a placement made meanwhile.
     note.prior = stored.prior.clone();
-    // Reopening a Done/Cancelled task from the editor drops its completion date, exactly as the
-    // board's status command does, so the completion log never lists reopened work.
-    crate::app::tasks::record_reopening_of_finished_task(
+    // Finishing or reopening a task from the editor is recorded exactly as the board's status
+    // command does. The editor's save names no day, so it is this device's own.
+    crate::app::tasks::record_task_finish_or_reopening(
         stored.metadata.status,
         &mut note.metadata,
+        chrono::Local::now().date_naive(),
     );
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path

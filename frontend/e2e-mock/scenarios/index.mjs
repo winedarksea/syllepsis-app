@@ -7,6 +7,7 @@ import bookShell from './bookShell.mjs';
 import categoryCapture from './categoryCapture.mjs';
 import collectedNotes from './collectedNotes.mjs';
 import compactEditorTyping from './compactEditorTyping.mjs';
+import editorControls from './editorControls.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
 import graphCanvasPan from './graphCanvasPan.mjs';
@@ -14,7 +15,10 @@ import graphClusters from './graphClusters.mjs';
 import graphPhoneLayout from './graphPhoneLayout.mjs';
 import importDecisions from './importDecisions.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
+import knowledgePacks from './knowledgePacks.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
+import newLinkedNote from './newLinkedNote.mjs';
+import noteImportForm from './noteImportForm.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
 import listRowSurfaces from './listRowSurfaces.mjs';
 import noteboxRows from './noteboxRows.mjs';
@@ -36,7 +40,7 @@ import worldsMap from './worldsMap.mjs';
 import duplicateReviewPairFirst from './duplicateReviewPairFirst.mjs';
 
 export const SCENARIOS = [
-  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, importDecisions, sourceImport, statsAndFilters, androidBack,
+  viewTour, editorControls, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, importDecisions, sourceImport, noteImportForm, knowledgePacks, statsAndFilters, androidBack,
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
   placementDecisionFirst,
   taskBoardPhone,
@@ -51,4 +55,5 @@ export const SCENARIOS = [
   listRowSurfaces,
   categoryCapture,
   collectedNotes,
+  newLinkedNote,
 ];

@@ -8,7 +8,8 @@
 use super::{Lifecycle, Metadata};
 
 impl Metadata {
-    /// A copy with every unknown-key map cleared, at the top level and in each nested section.
+    /// A copy with every unknown-key map cleared, at the top level and in each nested section, and
+    /// without the task history, which only the backend reads.
     pub fn without_unknown_keys(&self) -> Metadata {
         let mut stripped = self.clone();
         stripped.extra.clear();
@@ -26,6 +27,7 @@ impl Metadata {
         stripped.kanban.extra.clear();
         stripped.origin.clear_unknown_keys();
         stripped.handoff.clear_unknown_keys();
+        stripped.task_history.clear();
         stripped
     }
 

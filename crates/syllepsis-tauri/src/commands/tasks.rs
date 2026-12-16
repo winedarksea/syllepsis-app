@@ -39,6 +39,19 @@ pub async fn completion_log(
     .await
 }
 
+/// A follow-up that an interrupted finish saved without closing its task (see
+/// `syllepsis_core::app::tasks::unfinished_follow_up`).
+#[tauri::command]
+pub async fn find_unfinished_follow_up(
+    app_handle: AppHandle,
+    original_id: String,
+) -> Result<Option<tasks::UnfinishedFollowUp>, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
+        tasks::find_unfinished_follow_up(book, &original_id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Mark a task done and create its follow-up to-do (follow-up first; see
 /// `syllepsis_core::app::tasks::follow_up`). Resending the same request after a failure or a lost
 /// response reuses the follow-up the first attempt wrote.

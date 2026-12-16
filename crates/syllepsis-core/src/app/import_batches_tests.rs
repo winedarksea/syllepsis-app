@@ -151,7 +151,56 @@ fn an_imported_note_repeating_another_note_is_a_possible_repeat() {
     imported_note(&book, FIRST_BATCH_ID, "New", &body_of_paragraphs(400..402));
 
     let batch = only_batch(&book);
-    assert_eq!(batch.possible_repeat_note_ids, vec![repeat.id.to_string()]);
+    assert_eq!(batch.possible_repeats.len(), 1);
+    let possible_repeat = &batch.possible_repeats[0];
+    assert_eq!(possible_repeat.note_id, repeat.id.to_string());
+    assert_eq!(possible_repeat.match_note_id, existing.id.to_string());
+    assert_eq!(possible_repeat.match_title, "Existing");
+    assert_eq!(possible_repeat.match_import_label, None);
+    assert_eq!(
+        possible_repeat.relation,
+        Some(WordingRelation::ContainedText)
+    );
+}
+
+#[test]
+fn two_imported_notes_repeating_each_other_are_listed_once_with_the_number_that_differs() {
+    let (_dir, book) = book();
+    let shared = body_of_paragraphs(0..3);
+    let first = imported_note(
+        &book,
+        FIRST_BATCH_ID,
+        "First",
+        &format!("{shared}\n\nThe listener turned 10° to the left."),
+    );
+    let second = imported_note(
+        &book,
+        FIRST_BATCH_ID,
+        "Second",
+        &format!("{shared}\n\nThe listener turned 20° to the left."),
+    );
+
+    let batch = only_batch(&book);
+    assert_eq!(batch.possible_repeats.len(), 1);
+    let pair = &batch.possible_repeats[0];
+    assert!(pair.match_is_same_pair);
+    assert_eq!(pair.relation, Some(WordingRelation::DifferentValues));
+    let mut pair_ids = [pair.note_id.clone(), pair.match_note_id.clone()];
+    pair_ids.sort();
+    let mut expected_ids = [first.id.to_string(), second.id.to_string()];
+    expected_ids.sort();
+    assert_eq!(pair_ids, expected_ids);
+    let difference = pair.difference.as_ref().unwrap();
+    let mut values = [difference.own_text.as_str(), difference.other_text.as_str()];
+    values.sort();
+    assert_eq!(values, ["10°", "20°"]);
+
+    // Deciding about one leaves the other as a repeat of a note already dealt with.
+    set_note_reference_only(&book, first.id.as_str(), true).unwrap();
+    let batch = only_batch(&book);
+    assert_eq!(batch.possible_repeats.len(), 1);
+    assert_eq!(batch.possible_repeats[0].note_id, second.id.to_string());
+    assert!(!batch.possible_repeats[0].match_is_same_pair);
 }
 
 #[test]
@@ -163,5 +212,5 @@ fn a_reviewed_note_is_no_longer_a_possible_repeat() {
     let repeat = imported_note(&book, FIRST_BATCH_ID, "Repeat", &body_of_paragraphs([4, 5]));
     set_note_reference_only(&book, repeat.id.as_str(), true).unwrap();
 
-    assert!(only_batch(&book).possible_repeat_note_ids.is_empty());
+    assert!(only_batch(&book).possible_repeats.is_empty());
 }

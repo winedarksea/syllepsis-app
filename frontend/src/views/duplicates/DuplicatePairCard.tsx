@@ -12,10 +12,12 @@ import { loadComparedNotes, type ComparedNotes } from './comparedNotes';
 import { DuplicatePairActions } from './DuplicatePairActions';
 import { DuplicatePairExcerpts } from './DuplicatePairExcerpts';
 import { noteTitleOf } from './duplicateReviewQueue';
+import { mostTellingDifference, wordingRelationIsWorthStating } from './wordingRelation';
+import { WordingRelationText } from './WordingRelationText';
 
 /** Core already read both positions for the pair; the overlap query has them only on a match. */
 async function loadPair(pair: DuplicateReviewPair): Promise<ComparedNotes> {
-  const compared = await loadComparedNotes({ kind: 'two_notes', firstNoteId: pair.a_id, secondNoteId: pair.b_id });
+  const compared = await loadComparedNotes({ firstNoteId: pair.a_id, secondNoteId: pair.b_id });
   return {
     ...compared,
     first: { ...compared.first, positionLabel: bookPositionLabel(pair.a_position) },
@@ -105,7 +107,14 @@ export function DuplicatePairCard({
 
   return (
     <article className={`dr-card${compact ? ' dr-card--compact' : ''}`} aria-label="Duplicate pair">
-      <p className="dr-relation">{relationLabel(pair, noteTitleOf(aNote), noteTitleOf(bNote))}</p>
+      <p className="dr-relation">
+        {loaded.wording && wordingRelationIsWorthStating(loaded.wording) && (
+          <strong className="dr-relation__wording">
+            <WordingRelationText relation={loaded.wording.relation} difference={mostTellingDifference(loaded.wording)} />
+          </strong>
+        )}
+        <span>{relationLabel(pair, noteTitleOf(aNote), noteTitleOf(bNote))}</span>
+      </p>
       {askedAboutPair.length > 0 && (
         <p className="dr-relation">
           <button type="button" className="btn btn--sm" onClick={onShowQuestions}>
@@ -123,6 +132,7 @@ export function DuplicatePairCard({
       )}
       <DuplicatePairActions
         busy={busy}
+        notesDisagree={loaded.wording?.relation === 'different_values'}
         mergeHint={`Merge into “${noteTitleOf(mergeTarget)}”`}
         linkHint={`Add “See also: ${noteTitleOf(linkTarget)}” to “${noteTitleOf(linkSource)}”`}
         onMerge={() => onMerge([aNote, bNote])}

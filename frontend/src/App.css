@@ -663,11 +663,6 @@
   .cv-edit-panel {
     padding: var(--sp-3) var(--sp-4);
   }
-
-  /* Pack view */
-  .pk-root {
-    padding: var(--sp-4);
-  }
 }
 
 /* Touch targets: ensure minimum 44×44 px tap area on touch devices */
@@ -688,7 +683,6 @@
     min-height: var(--touch-target-dense);
   }
 
-  .meta-row select,
   .meta-input,
   .cv-edit-field input,
   .cv-edit-field select {

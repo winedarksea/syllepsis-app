@@ -4,8 +4,9 @@
 
 use chrono::NaiveDate;
 
+use super::history::known_task_events;
 use crate::error::{CoreError, CoreResult};
-use crate::model::{FlexDate, Metadata, NoteStatus};
+use crate::model::{FlexDate, Metadata, NoteStatus, TaskHistoryEvent, TaskHistoryEventKind};
 
 /// Done and Cancelled both end a task: each carries `dates.completed` (its actual end).
 pub fn is_finished_task_status(status: Option<NoteStatus>) -> bool {
@@ -23,13 +24,14 @@ pub fn parse_client_local_date(today_date: &str) -> CoreResult<NaiveDate> {
 /// Set `new_status` and stamp the dates it implies: entering Active records `started`, entering
 /// Done or Cancelled records `completed`, and an existing date is kept (it is the earlier, real
 /// one). Leaving Done/Cancelled for an open status clears `completed` (see
-/// [`record_reopening_of_finished_task`]).
+/// [`record_task_finish_or_reopening`]).
 pub fn apply_workflow_status_change(
     metadata: &mut Metadata,
     new_status: Option<NoteStatus>,
     today: NaiveDate,
 ) {
     let previous_status = metadata.status;
+    metadata.task_history = known_task_events(metadata);
     metadata.status = new_status;
     if new_status == Some(NoteStatus::Active) && metadata.dates.started.is_none() {
         metadata.dates.started = Some(absolute_flex_date(today));
@@ -37,21 +39,37 @@ pub fn apply_workflow_status_change(
     if is_finished_task_status(new_status) && metadata.dates.completed.is_none() {
         metadata.dates.completed = Some(absolute_flex_date(today));
     }
-    record_reopening_of_finished_task(previous_status, metadata);
+    record_task_finish_or_reopening(previous_status, metadata, today);
 }
 
-/// Reopening a finished task (Done/Cancelled to anything else, including no status) clears
-/// `completed`, so the completion log lists only work that is complete now. No completion
-/// history is kept (plan decision, 2026-12-12). Moving between Done and Cancelled keeps it.
-/// The latest handoff record stays (the follow-up exists) but is marked as reopened after.
-pub fn record_reopening_of_finished_task(
+/// Add the change from `previous_status` to the task's history when it finished or reopened it.
+///
+/// Reopening a finished task (Done/Cancelled to anything else, including no status) also clears
+/// `completed`, so the completion log lists only work that is complete now. Moving between Done
+/// and Cancelled keeps it. The latest handoff record stays (the follow-up exists) but is marked as
+/// reopened after. `metadata.task_history` must already hold the events known before the change
+/// ([`known_task_events`]).
+pub fn record_task_finish_or_reopening(
     previous_status: Option<NoteStatus>,
     metadata: &mut Metadata,
+    today: NaiveDate,
 ) {
-    if is_finished_task_status(previous_status) && !is_finished_task_status(metadata.status) {
+    if previous_status == metadata.status {
+        return;
+    }
+    let event = match metadata.status {
+        Some(NoteStatus::Done) => TaskHistoryEventKind::Done,
+        Some(NoteStatus::Cancelled) => TaskHistoryEventKind::Cancelled,
+        _ if is_finished_task_status(previous_status) => TaskHistoryEventKind::Reopened,
+        _ => return,
+    };
+    if event == TaskHistoryEventKind::Reopened {
         metadata.dates.completed = None;
         metadata.handoff.mark_latest_reopened();
     }
+    metadata
+        .task_history
+        .push(TaskHistoryEvent::new(event, today));
 }
 
 fn absolute_flex_date(date: NaiveDate) -> FlexDate {
@@ -98,8 +116,51 @@ mod tests {
         let mut metadata = Metadata::now();
         metadata.status = Some(NoteStatus::Open);
         metadata.dates.completed = Some(absolute_flex_date(day(2)));
-        record_reopening_of_finished_task(Some(NoteStatus::Active), &mut metadata);
+        record_task_finish_or_reopening(Some(NoteStatus::Active), &mut metadata, day(3));
         assert!(metadata.dates.completed.is_some());
+        assert!(metadata.task_history.is_empty());
+    }
+
+    #[test]
+    fn history_keeps_every_finish_and_reopening_but_no_other_change() {
+        let mut metadata = Metadata::now();
+        for (status, on) in [
+            (NoteStatus::Active, 1),
+            (NoteStatus::Done, 2),
+            (NoteStatus::Done, 3),
+            (NoteStatus::Open, 4),
+            (NoteStatus::Cancelled, 5),
+        ] {
+            apply_workflow_status_change(&mut metadata, Some(status), day(on));
+        }
+        let events: Vec<_> = metadata
+            .task_history
+            .iter()
+            .map(|event| (event.event, event.on))
+            .collect();
+        assert_eq!(
+            events,
+            [
+                (TaskHistoryEventKind::Done, day(2)),
+                (TaskHistoryEventKind::Reopened, day(4)),
+                (TaskHistoryEventKind::Cancelled, day(5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn reopening_a_task_finished_before_events_were_recorded_keeps_its_finish() {
+        let mut metadata = Metadata::now();
+        metadata.status = Some(NoteStatus::Done);
+        metadata.dates.completed = Some(absolute_flex_date(day(1)));
+        apply_workflow_status_change(&mut metadata, None, day(6));
+        assert_eq!(
+            metadata.task_history,
+            [
+                TaskHistoryEvent::new(TaskHistoryEventKind::Done, day(1)),
+                TaskHistoryEvent::new(TaskHistoryEventKind::Reopened, day(6)),
+            ]
+        );
     }
 
     #[test]

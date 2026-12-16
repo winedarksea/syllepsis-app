@@ -34,6 +34,7 @@ pub(super) fn request(original_id: &str) -> FinishTaskWithFollowUpRequest {
         new_items: vec!["Ask for review".to_string(), "  ".to_string()],
         categories: vec!["analysis".to_string()],
         today_date: TODAY.to_string(),
+        links_saved_follow_up_only: false,
     }
 }
 

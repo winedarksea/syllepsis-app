@@ -6,16 +6,13 @@
 import { useMemo, type CSSProperties, type RefObject } from 'react';
 import { Icon } from '../../components/Icon';
 import { OverflowMenu, type OverflowMenuEntry } from '../../components/OverflowMenu';
-import { showToast } from '../../lib/toastStore';
 import type { NoteDto, NoteScreenMode } from '../../types';
 import type { OutlineHeadingRequest } from '../outlineHeadingSplitPoint';
 import { noteShowsHeadings } from '../useNoteHeadingJump';
 import { EDITOR_RAIL_CONFIG, LOCKED_NOTE_RAIL_NOTICE } from './editorRailConfig';
 import { EditorRailSection } from './EditorRailSection';
-import { noteOutlineHeadings, type NoteOutlineHeading } from './noteOutline';
-import {
-  OUTLINE_HEADING_NOT_ON_SCREEN_NOTICE, OUTLINE_HEADING_READ_MODE_ONLY_NOTICE, scrollNoteBodyToHeading,
-} from './scrollNoteBodyToHeading';
+import { noteOutlineHeadings } from './noteOutline';
+import { jumpToOutlineHeading } from './scrollNoteBodyToHeading';
 
 interface Props {
   note: NoteDto;
@@ -31,14 +28,6 @@ export function EditorRailOutline({ note, mode, bodyMarkdown, editorContainerRef
   const headings = useMemo(() => (bodyMarkdown === null ? [] : noteOutlineHeadings(bodyMarkdown)), [bodyMarkdown]);
   const minimumLevel = headings.reduce((lowest, heading) => Math.min(lowest, heading.level), Infinity);
   const jumpable = noteShowsHeadings(note, mode);
-
-  const jumpTo = (heading: NoteOutlineHeading) => {
-    const container = editorContainerRef.current;
-    if (!container) return;
-    const outcome = scrollNoteBodyToHeading(container, heading, mode);
-    if (outcome === 'not-on-screen') showToast({ kind: 'info', message: OUTLINE_HEADING_NOT_ON_SCREEN_NOTICE });
-    if (outcome === 'read-mode-only') showToast({ kind: 'info', message: OUTLINE_HEADING_READ_MODE_ONLY_NOTICE });
-  };
 
   return (
     <EditorRailSection sectionId="outline" count={bodyMarkdown === null ? undefined : headings.length}>
@@ -59,7 +48,7 @@ export function EditorRailOutline({ note, mode, bodyMarkdown, editorContainerRef
                     type="button"
                     className="editor-rail-row"
                     disabled={!jumpable}
-                    onClick={() => jumpTo(heading)}
+                    onClick={() => jumpToOutlineHeading(editorContainerRef.current, heading, mode)}
                   >
                     {headingLabel}
                   </button>

@@ -85,7 +85,7 @@ describe('useFinishTaskFlow', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'tie knots' })).toBeTruthy();
   });
 
-  it('Keep active writes nothing; Mark done without follow-up applies plain Done', async () => {
+  it('Keep active writes nothing; Finish only names what stays unchecked, then applies plain Done', async () => {
     let dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: TASK_BODY });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep active' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -93,7 +93,11 @@ describe('useFinishTaskFlow', () => {
 
     await act(async () => { await requestStatusChange({ ...SUBJECT, bodyMarkdown: TASK_BODY }, 'done'); });
     dialog = screen.getByRole('dialog', { name: DIALOG_NAME });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done without follow-up' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish only…' }));
+    const confirmation = screen.getByRole('dialog', { name: 'Finish “Hang the swing” only?' });
+    expect(within(confirmation).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['buy rope', 'tie knots']);
+    expect(applyStatus).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Mark done' }));
     expect(applyStatus).toHaveBeenCalledWith('task-1', 'done');
     expect(api.finishTaskWithFollowUp).not.toHaveBeenCalled();
   });
@@ -104,15 +108,17 @@ describe('useFinishTaskFlow', () => {
       .mockResolvedValueOnce(outcome());
     const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: TASK_BODY });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'tie knots' }));
-    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain\n\n' } });
-    expect(within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent).toContain('oil the chain');
+    fireEvent.change(within(dialog).getByLabelText('New work'), { target: { value: 'oil the chain\n\n' } });
+    const outcomeText = within(dialog).getByRole('region', { name: 'What will change' }).textContent ?? '';
+    expect(within(dialog).getByRole('status').textContent).toBe('New task · 1 copied + 1 new · 1 left behind');
+    expect(outcomeText).toContain('Left behind: tie knots');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await within(dialog).findByRole('alert');
     expect(dialog.textContent).toContain('No follow-up was saved');
     expect(onFinishedWithFollowUp).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('checkbox', { name: 'buy rope' }).matches(':disabled')).toBe(false);
-    expect((within(dialog).getByRole('button', { name: 'Mark done without follow-up' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(dialog).getByRole('button', { name: 'Finish only…' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -146,7 +152,7 @@ describe('useFinishTaskFlow', () => {
     ] });
     vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
     const dialog = await openDialogFor({ ...SUBJECT, categories: ['garden', 'secret'], bodyMarkdown: TASK_BODY });
-    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent ?? '';
+    const preview = within(dialog).getByRole('region', { name: 'What will change' }).textContent ?? '';
     expect(preview).toContain('#garden');
     expect(preview).not.toContain('secret');
     expect(preview).toContain('hidden categories');
@@ -161,9 +167,8 @@ describe('useFinishTaskFlow', () => {
     vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
     vi.mocked(api.getNote).mockResolvedValue({ ...outcome().follow_up, hidden_by_categories: ['secret'] });
     const dialog = await openDialogFor({ ...SUBJECT, categories: ['secret'], bodyMarkdown: TASK_BODY });
-    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent ?? '';
-    expect(preview).toContain('Categories: this task’s hidden categories');
-    expect(preview).not.toContain('No categories');
+    const preview = within(dialog).getByRole('region', { name: 'What will change' }).textContent ?? '';
+    expect(preview).toContain('keeps this task’s hidden categories');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await waitFor(() => expect(useToastStore.getState().queuedToasts.at(-1)?.message).toContain('hides it from lists'));
@@ -204,10 +209,9 @@ describe('useFinishTaskFlow', () => {
     vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
     const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: '- [x] measure\n- [ ] sand\n- [ ] sand\n' });
     fireEvent.click(within(dialog).getAllByRole('checkbox', { name: 'sand' })[0]);
-    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
-    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' });
-    expect(within(preview).getByText('This task: Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up')).toBeTruthy();
-    expect(within(preview).getByText('Follow-up: 1 copied + 1 new')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('New work'), { target: { value: 'oil the chain' } });
+    expect(within(dialog).getByText('1 completed · 2 unchecked')).toBeTruthy();
+    expect(within(dialog).getByText('New task · 1 copied + 1 new · 1 left behind')).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
     await waitFor(() => expect(api.finishTaskWithFollowUp).toHaveBeenCalledWith(
@@ -223,7 +227,7 @@ describe('useFinishTaskFlow', () => {
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     const finishButton = within(dialog).getByRole('button', { name: 'Finish and create follow-up' }) as HTMLButtonElement;
     expect(finishButton.disabled).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText('New work (one item per line)'), { target: { value: 'oil the chain' } });
+    fireEvent.change(within(dialog).getByLabelText('New work'), { target: { value: 'oil the chain' } });
     fireEvent.click(finishButton);
     await within(dialog).findByRole('alert');
     fireEvent.click(finishButton);
@@ -238,7 +242,7 @@ describe('useFinishTaskFlow', () => {
     render(<Harness />);
     await act(async () => { await requestFinishWithFollowUp({ ...SUBJECT, alreadyDone: true, bodyMarkdown: TASK_BODY }); });
     const dialog = screen.getByRole('dialog', { name: 'Add a follow-up to “Hang the swing”' });
-    expect(within(dialog).queryByRole('button', { name: /Mark done/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Finish only/ })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Create follow-up' })).toBeTruthy();
   });
 

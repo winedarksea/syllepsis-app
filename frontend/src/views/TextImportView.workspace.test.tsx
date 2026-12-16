@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Workspace } from '../Workspace';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import type { BookInfo, TextImportCommitRequest, TextImportReport } from '../types';
 import { readNoteboxImportBatchPreference } from './import-review/noteboxImportBatchPreference';
@@ -13,7 +14,6 @@ import {
   commitReport,
   committedTitles,
   preview,
-  stubInMemoryLocalStorage,
   stubTextImportApiDefaults,
 } from './text-import/textImportTestFixtures';
 import { takeImportDraft } from './text-import/importDraftStash';
@@ -31,6 +31,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
 }));
 
 // Workspace-level calls this test does not care about (PIN status, sidebar data) never settle,
@@ -222,7 +223,7 @@ describe('TextImportView in the Workspace', () => {
     expect(screen.getByRole('button', { name: 'Retry 2 notes' }).classList.contains('btn--primary')).toBe(true);
 
     // Category placement with no category chosen disables Retry; it must not stay primary.
-    fireEvent.change(screen.getByDisplayValue('Not in book, or detected sections'), { target: { value: 'category' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Placement' }), { target: { value: 'category' } });
     expect(screen.getByRole('button', { name: 'Retry 2 notes' }).hasAttribute('disabled')).toBe(true);
     expectExactlyOnePrimaryButton();
   });

@@ -1,26 +1,29 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphClusterPanel } from './GraphClusterPanel';
+import { addCollectedEntry, clearCollectedNotes } from '../collected/collectedNotesStore';
 import { collectableNote } from '../collected/collectedNotesTestFixtures';
 import { useStore } from '../lib/store';
 import type { CategoryListing } from '../types';
 import { resolveGraphSelection, selectionForCluster, selectionForNode, EMPTY_GRAPH_SELECTION } from './graph/graphSelection';
-import { twoClusterGraphResult } from './graph/graphTestFixtures';
+import { EveryRowOnScreenObserver, InertIntersectionObserver, twoClusterGraphResult } from './graph/graphTestFixtures';
 import type { ResolvedGraphSelection } from './graph/graphSelection';
 
 const api = vi.hoisted(() => ({ getNote: vi.fn(), resolveNoteLink: vi.fn(async (id: string) => id) }));
 vi.mock('../lib/api', () => ({ api }));
 
 beforeEach(() => {
+  vi.stubGlobal('IntersectionObserver', InertIntersectionObserver);
   api.getNote.mockReturnValue(new Promise(() => {}));
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   useStore.setState({ categories: [] });
 });
 
-function renderPanel(selection: ResolvedGraphSelection, focusRestoredSelection = false) {
+function renderPanel(selection: ResolvedGraphSelection, focusRestoredSelection = false, result = twoClusterGraphResult()) {
   const handlers = {
     onSelectCluster: vi.fn(),
     onSelectNode: vi.fn(),
@@ -30,7 +33,7 @@ function renderPanel(selection: ResolvedGraphSelection, focusRestoredSelection =
   };
   render(
     <GraphClusterPanel
-      result={twoClusterGraphResult()}
+      result={result}
       selection={selection}
       focusRestoredSelection={focusRestoredSelection}
       {...handlers}
@@ -86,9 +89,25 @@ describe('GraphClusterPanel', () => {
     const collect = screen.getByRole('button', { name: 'Collect “Trial 2”', pressed: false });
     fireEvent.click(collect);
     expect(collect.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Collected · 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Collected this session · 1' })).toBeTruthy();
     fireEvent.click(collect);
-    expect(screen.queryByRole('button', { name: /^Collected ·/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Collected this session/ })).toBeNull();
+  });
+
+  it('shows every member on screen with its excerpt and what it is, and marks the collected ones', async () => {
+    vi.stubGlobal('IntersectionObserver', EveryRowOnScreenObserver);
+    api.getNote.mockImplementation(async (id: string) => collectableNote(id, id, { body: `Opening words of ${id}.` }));
+    addCollectedEntry({ noteId: 'method-b', origin: 'graph' });
+    const result = twoClusterGraphResult();
+    result.nodes.find((node) => node.id === 'method-a')!.classification = 'procedure';
+    renderPanel(resolveGraphSelection(result, selectionForCluster(result, result.clusters[1])), false, result);
+    expect(await screen.findByText('Opening words of method-a.')).toBeTruthy();
+    expect(await screen.findByText('Opening words of method-b.')).toBeTruthy();
+    const [procedure, collected] = within(screen.getByRole('list', { name: 'Notes in Methods' })).getAllByRole('listitem');
+    expect(procedure.textContent).toContain('Procedure');
+    expect(procedure.textContent).not.toContain('Collected');
+    expect(collected.textContent).toContain('Collected');
+    clearCollectedNotes();
   });
 
   it('shows no excerpt of a note kept out of search, and does not offer to collect it', async () => {

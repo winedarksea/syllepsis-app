@@ -1,4 +1,4 @@
-/* The Graph settings and key sheets (Dialog sheet on phones), and the switch rows inside. */
+/* The Graph settings and key sheets (Dialog sheet on phones). */
 .gv-settings-sheet .dialog-body {
   gap: 0;
 }
@@ -50,7 +50,6 @@
   font-weight: 600;
 }
 
-.gv-switch-row,
 .gv-number-control,
 .gv-timeline-settings .gv-settings-row {
   inline-size: 100%;
@@ -92,33 +91,4 @@
 
 .gv-settings-done {
   flex: 1 1 auto;
-}
-
-.gv-switch {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--color-border);
-  position: relative;
-  flex-shrink: 0;
-  transition: background var(--transition-fast);
-}
-
-.gv-switch.on {
-  background: var(--color-accent);
-}
-
-.gv-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--color-surface);
-  transition: transform var(--transition-fast);
-}
-
-.gv-switch.on .gv-switch-knob {
-  transform: translateX(16px);
 }

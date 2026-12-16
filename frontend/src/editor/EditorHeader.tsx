@@ -14,6 +14,8 @@ import './EditorHeader.css';
 export interface EditorHeaderProps {
   compact: boolean;
   compactTitle?: ReactNode;
+  /** Phones while the title field is on screen below: the first row names where Back goes instead. */
+  compactBackDestinationShown?: boolean;
   /** Phones: the action row's Details toggle (the note's properties open below the header). */
   compactDetails?: { id: string; open: boolean; onToggle: () => void; toggleRef: RefObject<HTMLButtonElement | null> };
   /** Phones: the formatting tools (Toolbar or table controls) portal into this host on the action
@@ -55,6 +57,8 @@ export interface EditorHeaderProps {
   forking: boolean;
   /** Split and Extract (useNoteStructureActions). */
   structureMenuItems: OverflowMenuEntry[];
+  /** Phones: opens the heading picker (wide screens have the rail's outline). */
+  onHeadings?: () => void;
   onAiTools: () => void;
   aiToolsDisabledReason?: string;
   onDelete: () => void;
@@ -80,7 +84,8 @@ export function EditorHeader(props: EditorHeaderProps) {
     saveButtonRef,
     () => moreTrigger.current ?? exitFocusButton.current,
   );
-  const backLabel = useBackDestinationLabel();
+  const { label: backLabel, name: backDestinationName } = useBackDestinationLabel();
+  const showBackDestination = props.compact && (props.compactBackDestinationShown ?? false);
   const saveLabelWithKeys = labelWithShortcut('Save', APP_SHORTCUTS.saveNote.id);
   const findLabelWithKeys = labelWithShortcut('Find in note', APP_SHORTCUTS.findInNote.id);
 
@@ -135,6 +140,7 @@ export function EditorHeader(props: EditorHeaderProps) {
     { key: 'previous', icon: 'chevron_left', label: 'Previous', disabled: !props.hasPrevious, title: props.previousTitle, onSelect: props.onPrevious },
     { key: 'next', icon: 'chevron_right', label: 'Next', disabled: !props.hasNext, title: props.nextTitle, onSelect: props.onNext },
     { key: 'find', icon: 'search', label: 'Find', title: findLabelWithKeys, onSelect: props.onFind },
+    ...(props.onHeadings ? [{ key: 'headings', icon: 'format_list_bulleted', label: 'Headings…', onSelect: props.onHeadings }] : []),
     {
       key: 'commentary', icon: 'forum', label: 'Commentary', onSelect: props.onCommentary,
       trailing: props.commentaryCount ? <span className="editor-commentary-count">{props.commentaryCount}</span> : null,
@@ -176,10 +182,11 @@ export function EditorHeader(props: EditorHeaderProps) {
     <header className={`editor-header${props.compact ? ' is-compact' : ''}`}>
       <div className="editor-header-main">
         <div className="editor-header-leading">
-          <button type="button" className="editor-header-back" onClick={props.onBack} title={backLabel} aria-label={backLabel}>
+          <button type="button" className={`editor-header-back${showBackDestination ? ' editor-header-back--named' : ''}`} onClick={props.onBack} title={backLabel} aria-label={backLabel}>
             <Icon name="arrow_back" size={18} />{!props.compact && <span>{backLabel}</span>}
+            {showBackDestination && <span className="editor-header-title-text">{backDestinationName}</span>}
           </button>
-          {props.compact && props.compactTitle}
+          {props.compact && !showBackDestination && props.compactTitle}
           {!props.compact && <div className="editor-header-neighbors">
             <button type="button" className="editor-header-icon" disabled={!props.hasPrevious} onClick={props.onPrevious} title={props.previousTitle ?? 'Previous note'} aria-label="Previous note"><Icon name="chevron_left" size={20} /></button>
             <button type="button" className="editor-header-icon" disabled={!props.hasNext} onClick={props.onNext} title={props.nextTitle ?? 'Next note'} aria-label="Next note"><Icon name="chevron_right" size={20} /></button>

@@ -4,7 +4,7 @@ import { marked } from 'marked';
 import { checklistSummary } from '../checklist.js';
 import { NOTE_WRITE_FAULTS } from '../noteWriteFaults.js';
 import { buildBookView, sortedNotesInReadingOrder } from '../bookOrder.js';
-import { recordReopeningOfFinishedTask } from './taskHandlers.js';
+import { recordTaskFinishOrReopening } from './taskHandlers.js';
 
 // Matches core's list-view preview cut (NoteDto::into_body_preview) closely enough for cards.
 const LIST_BODY_PREVIEW_CHARS = 280;
@@ -107,6 +107,8 @@ export function noteHandlers(state) {
       const note_ids = orphanNoteIds(state.liveNotes());
       return { count: note_ids.length, note_ids };
     },
+    // No open history in the mock: the filter finds nothing, with core's default threshold.
+    notebox_often_opened: () => ({ note_ids: [], min_opens: 8, window_days: 30 }),
     get_note: ({ id }) => state.noteById(id),
     sidebar_summary: () => ({
       categories: state.book().categories,
@@ -161,9 +163,10 @@ export function noteHandlers(state) {
       const saved = {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
         hidden_by_categories: categoriesHidingNote(state.book(), note),
-        metadata: recordReopeningOfFinishedTask(stored.metadata.status, {
-          ...note.metadata, lifecycle, handoff: stored.metadata.handoff, dates: { ...note.metadata.dates, updated: nowIso() },
-        }),
+        metadata: recordTaskFinishOrReopening(stored.metadata.status, {
+          ...note.metadata, lifecycle, handoff: stored.metadata.handoff, task_history: stored.metadata.task_history,
+          dates: { ...note.metadata.dates, updated: nowIso() },
+        }, nowIso().slice(0, 'YYYY-MM-DD'.length)),
       };
       // storeNote refuses a trashed note; only a save that landed is counted.
       const persisted = state.storeNote(saved);

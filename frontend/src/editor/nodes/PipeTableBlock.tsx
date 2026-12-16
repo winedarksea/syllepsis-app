@@ -1,5 +1,5 @@
-// The edit-mode view of a markdown pipe table: a grid editor by default, with a Source toggle
-// for the raw lines. The node's markdown only changes on an edit, so an untouched table is saved
+// The edit-mode view of a markdown pipe table: a grid editor by default, with the raw lines behind
+// the Table menu's "Edit as Markdown". The node's markdown only changes on an edit, so an untouched table is saved
 // as the exact bytes it was read from; a grid edit writes the normalized `serializePipeTable` form.
 // A source that can't be written back with the same cells only ever opens as Source.
 
@@ -172,20 +172,19 @@ export function PipeTableBlock({ nodeKey, markdown, writeMarkdownToNode }: {
 
   return (
     <div className="pipe-table-block" contentEditable={false} ref={blockRef}>
-      <div className="pipe-table-toolbar">
-        <button
-          type="button"
-          className="btn btn--sm pipe-table-view-toggle"
-          aria-pressed={showSource}
-          disabled={table === null}
-          title={table === null ? 'This table can only be edited as source' : undefined}
-          onClick={() => setSourceRequested((requested) => !requested)}
-        >
-          Source
-        </button>
-      </div>
       {showSource || table === null ? (
-        <PipeTableSourceEditor markdown={markdown} writeMarkdown={writeMarkdown} />
+        <>
+          <div className="pipe-table-toolbar">
+            {table === null
+              ? <span>This table can only be edited as Markdown.</span>
+              : (
+                <button type="button" className="btn btn--ghost btn--sm table-toolbar__button" onClick={() => setSourceRequested(false)}>
+                  Show as grid
+                </button>
+              )}
+          </div>
+          <PipeTableSourceEditor markdown={markdown} writeMarkdown={writeMarkdown} />
+        </>
       ) : (
         <TableGridEditor
           variant="inline"
@@ -193,6 +192,7 @@ export function PipeTableBlock({ nodeKey, markdown, writeMarkdownToNode }: {
           readOnly={!isEditable}
           updateRows={updateRows}
           onPasteError={setPasteError}
+          extraTableMenuItems={[{ key: 'source', label: 'Edit as Markdown', onSelect: () => setSourceRequested(true) }]}
         />
       )}
       {pasteError && !showSource && <p className="pipe-table-error" role="alert">{pasteError}</p>}

@@ -437,9 +437,11 @@ describe('Compact note chrome', () => {
     fireEvent.click(header.getByRole('button', { name: 'Note mode: Read' }));
     fireEvent.click(header.getByRole('menuitemradio', { name: 'Source' }));
 
-    // One editable title, full width and wrapping, above the body; the header keeps it as text.
+    // One title on screen: the editable one, full width and wrapping, above the body. The header
+    // names where Back goes instead.
     expect(header.queryByRole('textbox', { name: 'Note title' })).toBeNull();
-    expect(header.getByText('A long title to read in Details')).toBeTruthy();
+    expect(header.queryByText('A long title to read in Details')).toBeNull();
+    expect(header.getByRole('button', { name: 'Back to Notebox' }).textContent).toContain('Notebox');
     const title = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note title' });
     expect(title.tagName).toBe('TEXTAREA');
     expect(title.readOnly).toBe(false);
@@ -449,7 +451,6 @@ describe('Compact note chrome', () => {
     // A line break would split the stored title, so typed or pasted ones become spaces.
     fireEvent.change(title, { target: { value: 'Title edited\nfrom Source' } });
     expect(title.value).toBe('Title edited from Source');
-    expect(header.getByText('Title edited from Source')).toBeTruthy();
     fireEvent.click(header.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.updateNote.mock.calls[0]?.[0].title).toBe('Title edited from Source'));
 

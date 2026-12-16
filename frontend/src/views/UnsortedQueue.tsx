@@ -145,9 +145,9 @@ export function UnsortedQueue() {
   const { importReview, setScope } = list;
   const groupHeadings = useMemo(() => (
     scope === 'this_import'
-      ? importReviewGroupHeadings(orderedNotes, importReview.possibleRepeatNoteIds, importReview.categoryLabel)
+      ? importReviewGroupHeadings(orderedNotes, importReview.possibleRepeats, importReview.categoryLabel)
       : null
-  ), [scope, orderedNotes, importReview.possibleRepeatNoteIds, importReview.categoryLabel]);
+  ), [scope, orderedNotes, importReview.possibleRepeats, importReview.categoryLabel]);
   // This import is offered once the book has an import (or while it is the chosen scope).
   const availableScopes = useMemo(() => (Object.keys(NOTEBOX_SCOPES) as NoteboxScope[]).filter(
     (candidate) => candidate !== 'this_import' || importReview.batches.length > 0 || scope === 'this_import',
@@ -183,6 +183,7 @@ export function UnsortedQueue() {
           onStartSelecting={() => startSelecting()}
           selectAvailable={listReady}
           orphanCount={list.orphanCountInScope}
+          oftenOpenedRule={list.oftenOpenedRule}
           filtersOpen={list.filtersSheetOpen}
           onFiltersOpenChange={list.setFiltersSheetOpen}
         />
@@ -229,9 +230,8 @@ export function UnsortedQueue() {
                       selecting={selection.selecting}
                       selected={selection.selectedNoteIds.has(note.id)}
                       actions={rowActions}
-                      onCompareWithMatch={scope === 'this_import' && importReview.possibleRepeatNoteIds.has(note.id)
-                        ? compareWithMatch
-                        : undefined}
+                      possibleRepeat={scope === 'this_import' ? importReview.possibleRepeats.get(note.id) : undefined}
+                      onComparePair={compareWithMatch}
                     />
                   </Fragment>
                 );

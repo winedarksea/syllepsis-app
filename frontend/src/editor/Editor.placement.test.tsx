@@ -240,7 +240,6 @@ describe('Editor placement keeps draft-only categories', () => {
     const placement = deferred<PlaceNoteResult>();
     mocks.placeNote.mockReturnValue(placement.promise);
     fireEvent.click(screen.getByRole('button', { name: /Details/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^Categories/ }));
     const dialog = await openDialogWith('Place in book…', 'Place in book');
     await chooseKitchenAndPlace(dialog);
     await waitFor(() => expect(mocks.placeNote).toHaveBeenCalledTimes(1));
@@ -268,7 +267,6 @@ describe('Editor category combobox', () => {
     useStore.setState({ categories: [{ name: 'garden', long_name: 'Garden' }] as never });
     await renderEditorWithDialogHost();
     fireEvent.click(screen.getByRole('button', { name: /Details/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^Categories/ }));
     const combobox = screen.getByRole('combobox', { name: 'Add category' });
 
     fireEvent.change(combobox, { target: { value: 'kitch' } });

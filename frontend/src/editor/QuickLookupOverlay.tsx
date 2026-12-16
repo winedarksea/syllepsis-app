@@ -1,4 +1,4 @@
-// The note lookup opened from the body while writing (⌘K, or Insert ▸ Link to a note): type to
+// The note lookup opened from the body while writing (⌘K, or Insert ▸ Link to existing note): type to
 // find a note or a passage in it, Enter peeks at it, ⌘/Ctrl+Enter inserts a link to it at the
 // caret, Escape goes back to the same caret. Presentational: QuickLookupLauncher owns the query,
 // the caret and what each key does, so the query and the chosen option survive a peek.

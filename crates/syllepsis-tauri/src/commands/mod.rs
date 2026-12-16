@@ -14,6 +14,7 @@ pub mod duplicate_review;
 pub mod embedding_memory_probe;
 pub mod export;
 pub mod image_import;
+pub mod import_recovery_copy;
 pub mod import_review;
 pub mod lifecycle;
 pub mod llm;

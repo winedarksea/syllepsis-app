@@ -54,31 +54,47 @@ pub(super) fn take_each_once<'taken>(
     first_missing
 }
 
+/// On a retry the follow-up was written by an earlier attempt and is kept as saved, so a retry
+/// naming other items is refused rather than recorded.
+pub(super) fn refuse_items_other_than_saved(
+    continuation: &TaskContinuationRecord,
+    items: &FollowUpItems,
+) -> CoreResult<()> {
+    let requested = (count(&items.carried), count(&items.new));
+    if requested == (continuation.copied_count, continuation.new_count) {
+        return Ok(());
+    }
+    Err(CoreError::Conflict(
+        "the follow-up was already saved with different items, so the task was left open; \
+         open the follow-up to change it, then mark the task done"
+            .to_string(),
+    ))
+}
+
 /// What the original records when it is closed against `follow_up_id`.
 ///
-/// Copied and new counts come from the follow-up's own record: on a retry that note was written by
-/// an earlier attempt and is kept as saved, so a retry naming other items is refused rather than
-/// recorded. Completed and left-behind counts are read from the original now, since the user may
-/// have ticked an item between the attempts.
+/// Copied and new counts come from the follow-up's own record. Completed and left-behind counts
+/// are read from the original now, since the user may have ticked an item between the attempts.
 pub(super) fn handoff_record_for_original(
     original: &Note,
     follow_up_id: &NoteId,
     continuation: &TaskContinuationRecord,
-    items: &FollowUpItems,
+    carried_items: &[String],
     today: NaiveDate,
-) -> CoreResult<TaskHandoffRecord> {
-    let requested = (count(&items.carried), count(&items.new));
-    if requested != (continuation.copied_count, continuation.new_count) {
-        return Err(CoreError::Conflict(
-            "the follow-up was already saved with different items, so the task was left open; \
-             open the follow-up to change it, then mark the task done"
-                .to_string(),
-        ));
-    }
+) -> TaskHandoffRecord {
     let mut left_behind = open_item_texts(original);
-    // A carried item ticked since the follow-up was saved is no longer open: nothing to take out.
-    let _ = take_each_once(&mut left_behind, &items.carried);
-    Ok(TaskHandoffRecord {
+    if count(carried_items) == continuation.copied_count {
+        // A carried item ticked since the follow-up was saved is no longer open: nothing to take
+        // out.
+        let _ = take_each_once(&mut left_behind, carried_items);
+    } else {
+        // A follow-up edited or locked since no longer says which items it took, only how many.
+        let still_owed = left_behind
+            .len()
+            .saturating_sub(continuation.copied_count as usize);
+        left_behind.truncate(still_owed);
+    }
+    TaskHandoffRecord {
         follow_up_id: follow_up_id.clone(),
         handed_off_on: today,
         completed_count: checklist_progress(&original.body).done,
@@ -87,7 +103,7 @@ pub(super) fn handoff_record_for_original(
         left_behind_count: count(&left_behind),
         reopened: false,
         extra: Default::default(),
-    })
+    }
 }
 
 fn count(items: &[String]) -> u32 {

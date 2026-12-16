@@ -1,0 +1,92 @@
+/* Full-row switch (SwitchRow.tsx). Rows are separated by hairlines drawn by their container. */
+:root {
+  --switch-track-inline-size: 38px;
+  --switch-track-block-size: 22px;
+  --switch-knob-size: 16px;
+  --switch-knob-inset: 2px;
+  --switch-knob-travel: calc(
+    var(--switch-track-inline-size) - var(--switch-knob-size) - 2 * var(--switch-knob-inset)
+    - 2 * var(--stroke-hairline)
+  );
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  padding-block: var(--sp-1);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.switch-row:disabled {
+  cursor: default;
+}
+
+.switch-row:disabled .switch-row__track,
+.switch-row:disabled .switch-row__label {
+  opacity: var(--btn-disabled-opacity);
+}
+
+.switch-row__text {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.switch-row__description,
+.switch-row__state {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-tight);
+}
+
+.switch-row__state {
+  flex: none;
+}
+
+.switch-row__track {
+  position: relative;
+  flex: none;
+  inline-size: var(--switch-track-inline-size);
+  block-size: var(--switch-track-block-size);
+  border: var(--stroke-hairline) solid var(--color-text-tertiary);
+  border-radius: calc(var(--switch-track-block-size) / 2);
+  background: var(--color-surface-raised);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.switch-row__knob {
+  position: absolute;
+  inset-block-start: var(--switch-knob-inset);
+  inset-inline-start: var(--switch-knob-inset);
+  inline-size: var(--switch-knob-size);
+  block-size: var(--switch-knob-size);
+  border-radius: 50%;
+  background: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+
+.switch-row__track--on {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-strong);
+}
+
+.switch-row__track--on .switch-row__knob {
+  background: var(--color-text-inverse);
+  transform: translateX(var(--switch-knob-travel));
+}
+
+.switch-row__track--mixed {
+  border-color: var(--color-accent-strong);
+}
+
+.switch-row__track--mixed .switch-row__knob {
+  transform: translateX(calc(var(--switch-knob-travel) / 2));
+}

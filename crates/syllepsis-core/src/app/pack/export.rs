@@ -6,13 +6,101 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::{ExportSpec, LockedNoteHandling};
+use super::{ExportPreview, ExportSpec, LockedNoteHandling};
 use crate::error::{CoreError, CoreResult};
 use crate::model::prior::PriorRef;
 use crate::model::{Category, Note, ObjectType};
 use crate::pack::{ExportKind, Pack, PackCommentary, PackManifest, PackNote};
 use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
+
+/// The notes a spec covers once the privacy rules have run, before locked notes are skipped or
+/// decrypted. Both the exporter and its preview start here, so the preview cannot promise
+/// anything the pack does not hold.
+struct ExportSelection {
+    /// Each note once, however many of the chosen categories it carries.
+    notes: Vec<Note>,
+    /// Notes the spec covers that stay home because they, or a category of theirs, are hidden.
+    hidden_notes: usize,
+    category_privacy: crate::search::CategoryPrivacyFlags,
+}
+
+fn select_notes_for_export(book: &Book, spec: &ExportSpec) -> CoreResult<ExportSelection> {
+    // The same resolution views and search use, so an unreadable category file withholds its
+    // notes here too instead of exporting them with unknown flags.
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
+    let wanted_categories: BTreeSet<&str> = spec.categories.iter().map(String::as_str).collect();
+    let wanted_ids: BTreeSet<&str> = spec.note_ids.iter().map(String::as_str).collect();
+    let is_covered = |note: &Note| {
+        spec.export_all
+            || wanted_ids.contains(note.id.as_str())
+            || note
+                .categories
+                .iter()
+                .any(|category| wanted_categories.contains(category.as_str()))
+    };
+    let (hidden, notes): (Vec<Note>, Vec<Note>) = book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .filter(|note| note.object_type != ObjectType::Commentary)
+        .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
+        .filter(is_covered)
+        .partition(|note| note.metadata.lifecycle.hidden || category_privacy.hides_note(note));
+    Ok(ExportSelection {
+        notes,
+        hidden_notes: hidden.len(),
+        category_privacy,
+    })
+}
+
+/// The categories bundled with `notes`: every one they carry, except those that hide their notes.
+fn categories_bundled_with(
+    book: &Book,
+    notes: &[Note],
+    category_privacy: &crate::search::CategoryPrivacyFlags,
+) -> CoreResult<Vec<Category>> {
+    let used = category_names_of(notes);
+    Ok(book
+        .store
+        .categories()?
+        .into_iter()
+        .filter(|c| used.contains(&c.name) && !category_privacy.hides_notes_tagged(&c.name))
+        .collect())
+}
+
+fn category_names_of(notes: &[Note]) -> BTreeSet<String> {
+    notes
+        .iter()
+        .flat_map(|note| note.categories.iter().cloned())
+        .collect()
+}
+
+/// Count what [`build_pack_with_key`] would put in a pack for `spec`, without needing the session
+/// key: with `Decrypt`, locked notes are counted as included.
+pub fn preview_export(book: &Book, spec: &ExportSpec) -> CoreResult<ExportPreview> {
+    let selection = select_notes_for_export(book, spec)?;
+    let locked_notes = selection
+        .notes
+        .iter()
+        .filter(|note| note.is_pin_locked())
+        .count();
+    let included: Vec<Note> = selection
+        .notes
+        .into_iter()
+        .filter(|note| {
+            spec.locked_note_handling == LockedNoteHandling::Decrypt || !note.is_pin_locked()
+        })
+        .collect();
+    let included_ids = included.iter().map(|note| note.id.to_string()).collect();
+    Ok(ExportPreview {
+        notes: included.len(),
+        categories: categories_bundled_with(book, &included, &selection.category_privacy)?.len(),
+        locked_notes,
+        hidden_notes: selection.hidden_notes,
+        commentary: commentary_to_bundle(book, spec, &included_ids)?.len(),
+    })
+}
 
 /// Assemble (but do not write) a pack from the book per `spec`. The categories the selected
 /// notes use are bundled so the import side can recreate them. When `spec.export_all` is true
@@ -34,35 +122,11 @@ pub fn build_pack_with_key(
     spec: &ExportSpec,
     key: Option<&BookKey>,
 ) -> CoreResult<(Pack, usize)> {
-    // The same resolution views and search use, so an unreadable category file withholds its
-    // notes here too instead of exporting them with unknown flags.
-    let category_privacy = crate::app::search::category_privacy_flags(book)?;
-    let book_categories = book.store.categories()?;
-    let exportable_notes: Vec<Note> = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|note| note.object_type != ObjectType::Commentary)
-        .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
-        .filter(|note| !note.metadata.lifecycle.hidden && !category_privacy.hides_note(note))
-        .collect();
-
-    let matched: Vec<Note> = if spec.export_all {
-        exportable_notes
-    } else {
-        let wanted_categories: BTreeSet<&str> =
-            spec.categories.iter().map(String::as_str).collect();
-        let wanted_ids: BTreeSet<&str> = spec.note_ids.iter().map(String::as_str).collect();
-        exportable_notes
-            .into_iter()
-            .filter(|n| {
-                wanted_ids.contains(n.id.as_str())
-                    || n.categories
-                        .iter()
-                        .any(|c| wanted_categories.contains(c.as_str()))
-            })
-            .collect()
-    };
+    let ExportSelection {
+        notes: matched,
+        category_privacy,
+        ..
+    } = select_notes_for_export(book, spec)?;
 
     // A locked note is either dropped or decrypted here, before anything downstream (category
     // usage, priors, the pack notes themselves) sees it.
@@ -82,14 +146,8 @@ pub fn build_pack_with_key(
     }
 
     let selected_ids: BTreeSet<String> = selected.iter().map(|n| n.id.to_string()).collect();
-    let used: BTreeSet<String> = selected
-        .iter()
-        .flat_map(|n| n.categories.iter().cloned())
-        .collect();
-    let categories: Vec<Category> = book_categories
-        .into_iter()
-        .filter(|c| used.contains(&c.name) && !category_privacy.hides_notes_tagged(&c.name))
-        .collect();
+    let used = category_names_of(&selected);
+    let categories = categories_bundled_with(book, &selected, &category_privacy)?;
 
     let export_kind = if spec.export_all {
         ExportKind::Book
@@ -124,9 +182,7 @@ pub fn build_pack_with_key(
         notes,
         categories,
     );
-    if spec.include_commentary {
-        pack.commentary = bundled_commentary(book, spec, key, &selected_ids)?;
-    }
+    pack.commentary = bundled_commentary(book, spec, key, &selected_ids)?;
     Ok((pack, skipped_locked))
 }
 
@@ -138,9 +194,35 @@ fn require_key(key: Option<&BookKey>) -> CoreResult<&BookKey> {
     })
 }
 
-/// Commentary children of exported parents. A parent that was skipped (locked, hidden, deleted)
-/// is not in `exported_parent_ids`, so its commentary stays home. Sealed commentary is unsealed
-/// only when the user chose Decrypt; otherwise it is skipped, never bundled as ciphertext.
+/// Commentary children of exported parents, still sealed where they are sealed on disk. A parent
+/// that was skipped (locked, hidden, deleted) is not in `exported_parent_ids`, so its commentary
+/// stays home. Sealed commentary is kept only when the user chose Decrypt.
+fn commentary_to_bundle(
+    book: &Book,
+    spec: &ExportSpec,
+    exported_parent_ids: &BTreeSet<String>,
+) -> CoreResult<Vec<Note>> {
+    if !spec.include_commentary {
+        return Ok(Vec::new());
+    }
+    Ok(book
+        .read_all_commentary_notes()?
+        .into_iter()
+        .filter(|stored| {
+            let Some(meta) = &stored.commentary else {
+                return false;
+            };
+            let lifecycle = &stored.metadata.lifecycle;
+            exported_parent_ids.contains(meta.parent_note_id.as_str())
+                && lifecycle.marked_for_deletion_at.is_none()
+                && !lifecycle.hidden
+                && (spec.locked_note_handling == LockedNoteHandling::Decrypt
+                    || !stored.is_pin_locked())
+        })
+        .collect())
+}
+
+/// [`commentary_to_bundle`] in the pack's shape, unsealed: never bundled as ciphertext.
 fn bundled_commentary(
     book: &Book,
     spec: &ExportSpec,
@@ -148,24 +230,9 @@ fn bundled_commentary(
     exported_parent_ids: &BTreeSet<String>,
 ) -> CoreResult<Vec<PackCommentary>> {
     let mut bundled = Vec::new();
-    for stored in book.read_all_commentary_notes()? {
-        let Some(meta) = &stored.commentary else {
-            continue;
-        };
-        let lifecycle = &stored.metadata.lifecycle;
-        if !exported_parent_ids.contains(meta.parent_note_id.as_str())
-            || lifecycle.marked_for_deletion_at.is_some()
-            || lifecycle.hidden
-        {
-            continue;
-        }
+    for stored in commentary_to_bundle(book, spec, exported_parent_ids)? {
         let commentary_note = if stored.is_pin_locked() {
-            match spec.locked_note_handling {
-                LockedNoteHandling::Skip => continue,
-                LockedNoteHandling::Decrypt => {
-                    crate::pinlock::unseal_commentary_note(&stored, require_key(key)?)?
-                }
-            }
+            crate::pinlock::unseal_commentary_note(&stored, require_key(key)?)?
         } else {
             stored
         };

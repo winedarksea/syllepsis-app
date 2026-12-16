@@ -1,8 +1,9 @@
 // What comparing two notes reads: the overlap query, reduced to "one note holds all of the other's
 // wording" (the mock's import repeat rule), and a merge preview that writes nothing.
 
+import { normalizedWording, wordingComparison } from '../wordingComparison.js';
+
 const FULL_CONTAINMENT = 1;
-const normalizedWording = (text) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 const utf8Length = (text) => new TextEncoder().encode(text).length;
 
 /** The first note's whole body, found in the second, as one matched passage; null when it is not
@@ -58,6 +59,8 @@ function prepareMerge(state, { request }) {
 export function noteComparisonHandlers(state) {
   return {
     overlap_candidates: ({ id }) => overlapCandidates(state, id),
+    compare_note_wording: ({ firstId, secondId }) => wordingComparison(state.noteById(firstId).body, state.noteById(secondId).body)
+      ?? { relation: 'similar_wording', differences: [] },
     prepare_merge: (args) => prepareMerge(state, args),
   };
 }

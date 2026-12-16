@@ -34,7 +34,7 @@ export default {
     const graphPanel = page.getByRole('complementary', { name: 'Graph selection' });
     const selectedMember = graphPanel.getByRole('button', { name: new RegExp(`^${METHOD_TITLE}`), pressed: true });
     const collectToggle = (subject) => page.getByRole('button', { name: `Collect “${subject}”`, exact: true }).first();
-    const collectedButton = (count) => page.getByRole('button', { name: `Collected · ${count}`, exact: true });
+    const collectedButton = (count) => page.getByRole('button', { name: `Collected this session · ${count}`, exact: true });
     const panel = page.getByRole('dialog', { name: 'Collected notes' });
     const openPanel = async (count) => {
       await collectedButton(count).click();
@@ -58,10 +58,10 @@ export default {
       await shot('10-cluster-selected');
       await graphPanel.getByRole('button', { name: new RegExp(`^${METHOD_TITLE}`) }).click();
       await graphPanel.getByText(METHOD_OPENING_WORDS).waitFor({ state: 'visible' });
-      check('graph: no Collected button while nothing is collected', await page.getByRole('button', { name: /^Collected ·/ }).count() === 0);
+      check('graph: no Collected button while nothing is collected', await page.getByRole('button', { name: /^Collected this session/ }).count() === 0);
       await collectToggle(METHOD_TITLE).click();
       check('graph: the note shows as collected', await isCollected(METHOD_TITLE));
-      const edgeOpacities = await page.locator('.gv-semantic-edges line').evaluateAll((lines) => lines.map((line) => Number(line.style.opacity)));
+      const edgeOpacities = await page.locator('.gv-semantic-edges line').evaluateAll((lines) => lines.map((line) => Number(line.style.strokeOpacity)));
       check('graph: unrelated edges are dimmed', Math.min(...edgeOpacities) * 2 < Math.max(...edgeOpacities), edgeOpacities.slice(0, 5).join());
       await settle();
       check('graph: the Collected button stays in view', await collectedButton(1).evaluate((button) => {
@@ -113,7 +113,7 @@ export default {
       await panel.getByRole('button', { name: 'Close', exact: true }).click();
       check('graph: closing the panel keeps the selection', await selectedMember.count() === 1);
       const focused = await context.focusedElementName();
-      check('graph: focus returns to the Collected button', focused === 'Collected · 3', focused);
+      check('graph: focus returns to the Collected button', focused === 'Collected this session · 3', focused);
     });
 
     await step('draft', async () => {
@@ -147,7 +147,7 @@ export default {
       await page.locator('main').getByText(METHOD_OPENING_WORDS).first().waitFor({ state: 'visible' });
       await context.goBack();
       await draftLink(TABLE_TITLE).click();
-      await page.locator('main').getByRole('button', { name: /^Delete last row/ }).first().waitFor({ state: 'visible' });
+      await page.locator('main').getByRole('group', { name: 'Table editing tools' }).first().waitFor({ state: 'visible' });
       await context.goBack();
       await context.goBack();
       await selectedMember.waitFor({ state: 'visible' });
@@ -180,7 +180,7 @@ export default {
     await step('clear-and-undo', async () => {
       await openPanel(3);
       await panel.getByRole('button', { name: 'Clear list' }).click();
-      check('clear: the Collected button goes', await page.getByRole('button', { name: /^Collected ·/ }).count() === 0);
+      check('clear: the Collected button goes', await page.getByRole('button', { name: /^Collected this session/ }).count() === 0);
       await page.getByRole('button', { name: 'Undo: bring back the collected list' }).click();
       check('clear: Undo brings the list back', await collectedButton(3).count() === 1);
     });

@@ -6,20 +6,25 @@
 // back afterwards (NoteLinkInsertionTarget). A captured caret whose text has since gone is never
 // replaced by a guess: the insert is refused and the caller says so.
 
-import { $createLinkNode } from '@lexical/link';
+import { $createLinkNode, type LinkNode } from '@lexical/link';
 import {
-  $createTextNode, $getNodeByKey, $setSelection, createCommand,
+  $createTextNode, $getNodeByKey, $getSelection, $isRangeSelection, $isTextNode, $setSelection, createCommand,
   type LexicalCommand, type LexicalEditor, type RangeSelection,
 } from 'lexical';
 import { buildNoteLinkUrl, noteLinkMarkdown, parseNoteLinkUrl } from '../lib/noteLinks';
 
-/** Opens the note lookup at the current caret (⌘K in the body, the toolbar's "Link to a note"). */
+/** Opens the note lookup at the current caret (⌘K in the body, the toolbar's "Link to existing note"). */
 export const OPEN_NOTE_LOOKUP_COMMAND: LexicalCommand<void> = createCommand('OPEN_NOTE_LOOKUP');
+
+/** Starts a new note linked from the current caret (the toolbar's "New linked note"). */
+export const NEW_LINKED_NOTE_COMMAND: LexicalCommand<void> = createCommand('NEW_LINKED_NOTE');
 
 export interface NoteLinkToInsert {
   linkText: string;
   noteId: string;
   headingSlug?: string | null;
+  /** Put a space first when the caret is right after a word. */
+  separateFromWordBefore?: boolean;
 }
 
 export interface NoteLinkInsertionTarget {
@@ -30,18 +35,29 @@ export interface NoteLinkInsertionTarget {
   insertNoteLink: (link: NoteLinkToInsert) => boolean;
 }
 
+function $characterBefore({ anchor }: RangeSelection): string {
+  const node = anchor.getNode();
+  if ($isTextNode(node) && anchor.offset > 0) return node.getTextContent().charAt(anchor.offset - 1);
+  const previous = $isTextNode(node)
+    ? node.getPreviousSibling()
+    : anchor.offset > 0 ? node.getChildAtIndex(anchor.offset - 1) : null;
+  return previous?.getTextContent().slice(-1) ?? '';
+}
+
 /** Inserts the link at `selection` (collapsed to its end first: selected text is never replaced)
- * and moves the caret just past it, so typing continues outside the link. */
-export function $insertNoteLinkAtSelection(selection: RangeSelection, link: NoteLinkToInsert): void {
+ * and moves the caret just past it, so typing continues outside the link. Returns the link. */
+export function $insertNoteLinkAtSelection(selection: RangeSelection, link: NoteLinkToInsert): LinkNode {
   if (!selection.isCollapsed()) {
     const end = selection.isBackward() ? selection.anchor : selection.focus;
     selection.anchor.set(end.key, end.offset, end.type);
     selection.focus.set(end.key, end.offset, end.type);
   }
+  if (link.separateFromWordBefore && /\S/.test($characterBefore(selection))) selection.insertText(' ');
   const linkNode = $createLinkNode(buildNoteLinkUrl(link.noteId, link.headingSlug));
   linkNode.append($createTextNode(link.linkText));
   selection.insertNodes([linkNode]);
   linkNode.selectNext(0, 0);
+  return linkNode;
 }
 
 function $selectionStillPointsAtLiveNodes(selection: RangeSelection): boolean {
@@ -59,17 +75,37 @@ export function lexicalLinkInsertionTarget(editor: LexicalEditor, caret: RangeSe
       editor.focus();
     },
     insertNoteLink: (link) => {
-      let inserted = false;
+      let insertedLinkKey: string | null = null;
       // Discrete: the save path reads the body right after, so the link must be committed now.
       editor.update(() => {
         if (!$selectionStillPointsAtLiveNodes(captured)) return;
         const selection = captured.clone();
         $setSelection(selection);
-        $insertNoteLinkAtSelection(selection, link);
-        inserted = true;
+        insertedLinkKey = $insertNoteLinkAtSelection(selection, link).getKey();
       }, { discrete: true });
-      if (inserted) editor.focus();
-      return inserted;
+      if (insertedLinkKey === null) return false;
+      editor.focus();
+      // A link that wrapped below the fold: show it, and let Back return to a place that does.
+      editor.getElementByKey(insertedLinkKey)?.scrollIntoView?.({ block: 'nearest' });
+      return true;
+    },
+  };
+}
+
+/** Like `lexicalLinkInsertionTarget`, for a body that keeps the focus while the caller works: the
+ * link goes to wherever the caret is by then. Refused once the editor is gone (the writer left). */
+export function liveCaretLinkInsertionTarget(editor: LexicalEditor, caret: RangeSelection): NoteLinkInsertionTarget {
+  const capturedTarget = lexicalLinkInsertionTarget(editor, caret);
+  const editorIsOnScreen = () => editor.getRootElement()?.isConnected === true;
+  return {
+    restoreCaret: () => { if (editorIsOnScreen()) editor.focus(); },
+    insertNoteLink: (link) => {
+      if (!editorIsOnScreen()) return false;
+      const liveCaret = editor.getEditorState().read(() => {
+        const selection = $getSelection();
+        return $isRangeSelection(selection) ? selection.clone() : null;
+      });
+      return (liveCaret ? lexicalLinkInsertionTarget(editor, liveCaret) : capturedTarget).insertNoteLink(link);
     },
   };
 }

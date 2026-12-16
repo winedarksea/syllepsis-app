@@ -1,0 +1,84 @@
+/* The Import form (ImportControls.tsx and the fields inside it): one column of fields and ruled
+   rows. The gutter belongs to the pane around it, so every field is as wide as the pane allows. */
+.ti-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+
+.ti-form__label {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.ti-form__hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  font-weight: 400;
+  line-height: var(--line-height-tight);
+}
+
+.ti-form__hint--problem { color: var(--color-error); }
+
+.ti-material {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.ti-material__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+/* The label's end, not the button's padding, lines up with the field. */
+.ti-material__file {
+  margin-inline-end: calc(-1 * var(--sp-3));
+  color: var(--color-accent);
+}
+
+.ti-source {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 220px;
+  padding: var(--sp-3);
+  resize: vertical;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-loose);
+}
+
+.ti-attribution {
+  display: grid;
+  gap: var(--sp-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ti-attribution__source {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--sp-3);
+}
+
+.ti-recovery-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ti-recovery-copy > p { flex: 1 1 14rem; }
+
+.ti-recovery-copy__actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 900px) {
+  .ti-source { min-block-size: 160px; }
+}

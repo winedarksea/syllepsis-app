@@ -82,12 +82,32 @@ function completionLog(tasks) {
   return log;
 }
 
+/** core tasks::history::build_task_history, over the events recorded by the functions below. */
+function taskHistory(notes) {
+  const eventsByDay = new Map();
+  for (const note of notes) {
+    for (const { event, on, follow_up_id } of note.metadata.task_history ?? []) {
+      eventsByDay.set(on, [...(eventsByDay.get(on) ?? []), { note_id: note.id, title: note.title, event, follow_up_id }]);
+    }
+  }
+  return [...eventsByDay.keys()].sort().reverse().map((date) => ({ date, events: eventsByDay.get(date).sort(byTitle) }));
+}
+
+export function withTaskEvent(metadata, event) {
+  return { ...metadata, task_history: [...(metadata.task_history ?? []), event] };
+}
+
 /**
- * core tasks::status_dates::record_reopening_of_finished_task: a task leaving Done/Cancelled loses
- * its completion day, and its latest handoff record is marked as reopened after.
+ * core tasks::status_dates::record_task_finish_or_reopening: a finish or reopening joins the task's
+ * history; a task leaving Done/Cancelled also loses its completion day, and its latest handoff
+ * record is marked as reopened after.
  */
-export function recordReopeningOfFinishedTask(previousStatus, metadata) {
-  if (!isFinishedStatus(previousStatus) || isFinishedStatus(metadata.status)) return metadata;
+export function recordTaskFinishOrReopening(previousStatus, changedMetadata, todayDate) {
+  const nextStatus = changedMetadata.status;
+  if ((previousStatus ?? null) === (nextStatus ?? null)) return changedMetadata;
+  if (isFinishedStatus(nextStatus)) return withTaskEvent(changedMetadata, { event: nextStatus, on: todayDate });
+  if (!isFinishedStatus(previousStatus)) return changedMetadata;
+  const metadata = withTaskEvent(changedMetadata, { event: 'reopened', on: todayDate });
   const dates = { ...metadata.dates };
   delete dates.completed;
   const records = metadata.handoff?.handed_off_to ?? [];
@@ -101,13 +121,15 @@ export function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
   const dates = { ...metadata.dates, updated: nowIso() };
   if (nextStatus === 'active' && !dates.started) dates.started = { date: todayDate };
   if (isFinishedStatus(nextStatus) && !dates.completed) dates.completed = { date: todayDate };
-  return recordReopeningOfFinishedTask(metadata.status, { ...metadata, status: nextStatus || undefined, dates });
+  return recordTaskFinishOrReopening(metadata.status, { ...metadata, status: nextStatus || undefined, dates }, todayDate);
 }
 
 export function taskHandlers(state) {
   return {
     task_list: ({ todayDate, scope }) => taskList(state, todayDate, scope ?? 'tasks'),
-    completion_log: ({ todayDate }) => completionLog(taskList(state, todayDate, 'tasks')),
+    completion_log: ({ todayDate }) => ({
+      ...completionLog(taskList(state, todayDate, 'tasks')), history: taskHistory(state.liveNotes()),
+    }),
     set_note_workflow_status: ({ id, status, todayDate }) => {
       const note = state.noteById(id);
       return state.storeNote({ ...note, metadata: applyWorkflowStatusChange(note.metadata, status, todayDate) });

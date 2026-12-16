@@ -1,14 +1,14 @@
 // The board layout: To-Do, In progress and Done columns side by side on wide screens, one column
 // at a time on phones (the header's tabs pick it), where cards move through a status sheet instead
-// of drag. Done keeps cancelled work apart and folds tasks finished longer ago than the archive
+// of drag. To-Do labels work that waits on an answer or on a later day; Done keeps cancelled work apart and folds tasks finished longer ago than the archive
 // setting under "Archived (n)" (display only).
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import type { NoteStatus, TaskEntry } from '../../types';
 import { TaskCard } from './TaskCard';
 import {
-  boardColumnTaskCount, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS,
+  boardColumnTaskCount, splitTodoColumn, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS,
   type TaskBoardColumnId, type TaskBoardGroups,
 } from './taskModel';
 import { useTaskBoardDrag } from './useTaskBoardDrag';
@@ -73,21 +73,26 @@ export function TaskBoard({
     </ul>
   );
 
+  const renderLabeledGroup = (label: string, groupTasks: TaskEntry[]) => (
+    <section key={label} className="task-board__subgroup" aria-label={label}>
+      <h4 className="task-board__subgroup-heading">{label} ({groupTasks.length})</h4>
+      {renderCards(groupTasks)}
+    </section>
+  );
+
   const renderColumnBody = (column: TaskBoardColumnId) => {
     if (column !== 'done') {
-      const columnTasks = groups[column];
-      return columnTasks.length > 0 ? renderCards(columnTasks) : <p className="task-board__empty">Nothing here</p>;
+      if (groups[column].length === 0) return <p className="task-board__empty">Nothing here</p>;
+      if (column === 'active') return renderCards(groups.active);
+      return splitTodoColumn(groups.todo).map(({ id, label, tasks: sectionTasks }) => (id === 'open'
+        ? <Fragment key={id}>{renderCards(sectionTasks)}</Fragment>
+        : renderLabeledGroup(label, sectionTasks)));
     }
     const { done, cancelled, archived } = groups.done;
     return (
       <>
         {done.length > 0 ? renderCards(done) : <p className="task-board__empty">Nothing done lately</p>}
-        {cancelled.length > 0 && (
-          <section className="task-board__subgroup" aria-label="Cancelled">
-            <h4 className="task-board__subgroup-heading">Cancelled ({cancelled.length})</h4>
-            {renderCards(cancelled)}
-          </section>
-        )}
+        {cancelled.length > 0 && renderLabeledGroup('Cancelled', cancelled)}
         {archived.length > 0 && (
           <section className="task-board__subgroup" aria-label="Archived">
             <button

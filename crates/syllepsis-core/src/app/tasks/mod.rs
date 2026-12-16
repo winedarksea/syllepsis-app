@@ -10,7 +10,9 @@ pub mod completion_log;
 pub mod entry;
 pub mod follow_up;
 mod handoff_record;
+pub mod history;
 pub mod status_dates;
+pub mod unfinished_follow_up;
 
 pub use checklist_ticking::{
     note_checklist, set_checklist_item_checked, NoteChecklist, NoteChecklistItem,
@@ -22,10 +24,12 @@ pub use follow_up::{
     finish_task_with_follow_up, follow_up_body, FinishTaskWithFollowUpOutcome,
     FinishTaskWithFollowUpRequest,
 };
+pub use history::{build_task_history, known_task_events, TaskHistoryDay, TaskHistoryEntry};
 pub use status_dates::{
     apply_workflow_status_change, is_finished_task_status, parse_client_local_date,
-    record_reopening_of_finished_task,
+    record_task_finish_or_reopening,
 };
+pub use unfinished_follow_up::{find_unfinished_follow_up, UnfinishedFollowUp};
 
 use std::cmp::Reverse;
 
@@ -33,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
-use crate::model::NoteVisibility;
+use crate::model::{Note, NoteVisibility};
 use crate::storage::{Book, NoteStore};
 
 /// Which notes the Tasks view lists. `Tasks` (the default) is to-dos plus notes with a workflow
@@ -49,7 +53,7 @@ pub enum TaskListScope {
 }
 
 impl TaskListScope {
-    fn includes(self, note: &crate::model::Note) -> bool {
+    fn includes(self, note: &Note) -> bool {
         self == TaskListScope::AllNotes || note_is_task(note)
     }
 }
@@ -69,22 +73,40 @@ pub fn task_list_in_scope(
 ) -> CoreResult<Vec<TaskEntry>> {
     let today = parse_client_local_date(today_date)?;
     let todo_archive_days = book.config.cleanup.todo_archive_days;
-    let category_privacy = category_privacy_flags(book)?;
-    let mut tasks: Vec<TaskEntry> = book
-        .store
-        .read_all_notes()?
+    let mut tasks: Vec<TaskEntry> = visible_notes(book, |note| scope.includes(note))?
         .iter()
-        .filter(|note| scope.includes(note))
-        .filter(|note| category_privacy.note_matches_visibility(note, NoteVisibility::Active))
         .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
         .collect();
     tasks.sort_by_key(|task| Reverse(task.updated));
     Ok(tasks)
 }
 
-/// The visible finished tasks grouped for the completion log (see [`CompletionLog`]).
+/// The visible finished tasks by day, and the history of every visible task (see
+/// [`CompletionLog`]). A note whose status was removed is no task now but still has its history.
 pub fn completion_log(book: &Book, today_date: &str) -> CoreResult<CompletionLog> {
-    Ok(build_completion_log(task_list(book, today_date)?))
+    let today = parse_client_local_date(today_date)?;
+    let todo_archive_days = book.config.cleanup.todo_archive_days;
+    let notes = visible_notes(book, |note| {
+        note_is_task(note) || !note.metadata.task_history.is_empty()
+    })?;
+    let finished_tasks = notes
+        .iter()
+        .filter(|note| is_finished_task_status(note.metadata.status))
+        .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
+        .collect();
+    Ok(CompletionLog {
+        history: build_task_history(&notes),
+        ..build_completion_log(finished_tasks)
+    })
+}
+
+fn visible_notes(book: &Book, wanted: impl Fn(&Note) -> bool) -> CoreResult<Vec<Note>> {
+    let category_privacy = category_privacy_flags(book)?;
+    let mut notes = book.store.read_all_notes()?;
+    notes.retain(|note| {
+        wanted(note) && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+    });
+    Ok(notes)
 }
 
 #[cfg(test)]

@@ -7,8 +7,8 @@ use super::tests::{book, request, saved_task, stored_file, TODAY};
 use super::*;
 use crate::app::commands::{fork_note, set_note_workflow_status, update_note};
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
-use crate::app::tasks::task_list;
-use crate::model::TaskHandoffRecord;
+use crate::app::tasks::{completion_log, find_unfinished_follow_up, task_list};
+use crate::model::{TaskHandoffRecord, TaskHistoryEventKind};
 
 fn stored(book: &Book, id: &str) -> Note {
     book.store.read_note(&NoteId::parse(id).unwrap()).unwrap()
@@ -239,4 +239,95 @@ fn a_pin_locked_task_shows_no_handoff_counts_and_keeps_its_record() {
     retitled.title = "Renamed while locked".to_string();
     let saved = update_note(&book, retitled).unwrap();
     only_record(&book, &saved.id);
+}
+
+#[test]
+fn an_interrupted_finish_is_found_without_the_first_request_and_linked_after_an_edit() {
+    let (_dir, book) = book();
+    let task = saved_task(&book);
+    assert_eq!(find_unfinished_follow_up(&book, &task.id).unwrap(), None);
+    let first = request(&task.id);
+    fail_closing_the_original(&book, first.clone());
+
+    let found = find_unfinished_follow_up(&book, &task.id).unwrap().unwrap();
+    assert_eq!(found.carried_items, first.carried_items);
+    // The request's blank entry was never saved.
+    assert_eq!(found.new_items, ["Ask for review"]);
+    // Edited since: a retry of the first request would be refused for its items.
+    set_body(
+        &book,
+        &found.follow_up_id,
+        "- [ ] something else entirely\n",
+    );
+
+    let link = FinishTaskWithFollowUpRequest {
+        follow_up_ulid: first.follow_up_ulid.clone(),
+        carried_items: vec![],
+        new_items: vec![],
+        links_saved_follow_up_only: true,
+        ..first.clone()
+    };
+    let outcome = finish_task_with_follow_up(&book, link.clone()).unwrap();
+
+    assert!(outcome.reused_existing_follow_up);
+    assert_eq!(outcome.follow_up.id, found.follow_up_id);
+    assert_eq!(counts(&only_record(&book, &task.id)), (1, 1, 1, 1));
+    assert_eq!(find_unfinished_follow_up(&book, &task.id).unwrap(), None);
+
+    // Linking never creates: a follow-up that is gone is an error, not a new empty note.
+    let gone = FinishTaskWithFollowUpRequest {
+        follow_up_ulid: crate::id::next_ulid(),
+        ..link
+    };
+    let notes_before = book.store.read_all_notes().unwrap().len();
+    assert!(finish_task_with_follow_up(&book, gone).is_err());
+    assert_eq!(book.store.read_all_notes().unwrap().len(), notes_before);
+}
+
+#[test]
+fn a_trashed_unfinished_follow_up_is_not_offered_again() {
+    let (_dir, book) = book();
+    let task = saved_task(&book);
+    fail_closing_the_original(&book, request(&task.id));
+    let found = find_unfinished_follow_up(&book, &task.id).unwrap().unwrap();
+    crate::app::lifecycle::request_deletion(&book, &found.follow_up_id).unwrap();
+    assert_eq!(find_unfinished_follow_up(&book, &task.id).unwrap(), None);
+}
+
+#[test]
+fn history_keeps_the_finish_the_handoff_and_the_reopening_apart_and_survives_an_editor_save() {
+    let (_dir, book) = book();
+    let task = saved_task(&book);
+    fail_closing_the_original(&book, request(&task.id));
+    let outcome = finish_task_with_follow_up(&book, request(&task.id)).unwrap();
+    set_note_workflow_status(&book, &task.id, Some(NoteStatus::Open), TODAY).unwrap();
+    set_body(&book, &task.id, "- [ ] typed after reopening\n");
+
+    let log = completion_log(&book, TODAY).unwrap();
+    assert!(log.days.is_empty(), "reopened work is not complete now");
+    assert_eq!(log.history.len(), 1);
+    assert_eq!(log.history[0].date.to_string(), TODAY);
+    let events: Vec<_> = log.history[0]
+        .events
+        .iter()
+        .map(|event| (event.event, event.follow_up_id.as_deref()))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (TaskHistoryEventKind::Done, None),
+            (
+                TaskHistoryEventKind::HandedOff,
+                Some(outcome.follow_up.id.as_str())
+            ),
+            (TaskHistoryEventKind::Reopened, None),
+        ]
+    );
+    // The copy was never finished itself, and the API does not send the list with a note.
+    let copy = fork_note(&book, &task.id).unwrap();
+    assert!(stored(&book, &copy.id).metadata.task_history.is_empty());
+    assert!(NoteDto::from_note(&stored(&book, &task.id))
+        .metadata
+        .task_history
+        .is_empty());
 }

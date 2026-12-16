@@ -6,6 +6,7 @@ import type { NoteDto } from '../../types';
 import { comparedSideMetaText, type ComparedSide } from './comparedNotes';
 import { sideExcerpts, type BodyExcerpt } from './duplicateExcerpts';
 import { noteTitleOf } from './duplicateReviewQueue';
+import { HighlightedSegments } from './PassageHighlight';
 
 const EXCERPT_ELLIPSIS = '…';
 
@@ -13,17 +14,14 @@ function ExcerptText({ excerpt }: { excerpt: BodyExcerpt }) {
   return (
     <p className="dr-excerpt">
       {excerpt.startsMidBody && EXCERPT_ELLIPSIS}
-      {excerpt.segments.map((segment, index) =>
-        segment.isMatch
-          ? <mark key={index} className="dr-match">{segment.text}</mark>
-          : <span key={index}>{segment.text}</span>)}
+      <HighlightedSegments segments={excerpt.segments} />
       {excerpt.endsMidBody && EXCERPT_ELLIPSIS}
     </p>
   );
 }
 
 function ExcerptSide({ side, onShowContext }: { side: ComparedSide; onShowContext: () => void }) {
-  const { excerpts, showsMatches, omittedMatchCount } = sideExcerpts(side.note.body, side.passages);
+  const { excerpts, showsMatches, omittedMatchCount } = sideExcerpts(side.note.body, side.passages, side.differences);
   const title = noteTitleOf(side.note);
   return (
     <section className="dr-excerpt-side" aria-label={title}>

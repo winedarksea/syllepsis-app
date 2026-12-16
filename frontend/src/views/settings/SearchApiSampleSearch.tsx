@@ -1,5 +1,5 @@
 // Runs a query through the exact path API clients use (same gate, same hit shape) and shows the
-// first hit readably plus the raw JSON a client would receive. Works with the server off.
+// passages and sources a client can read, plus the raw JSON it would receive. Works with the server off.
 
 import { useCallback, useState } from 'react';
 import { api } from '../../lib/api';
@@ -86,7 +86,7 @@ export function SearchApiSampleSearch({ bookIsOpen }: { bookIsOpen: boolean }) {
               ? `No visible note matches “${searchedQuery}”.`
               : `GET /api/search?q=${encodeURIComponent(searchedQuery)} returns ${hits.length === 1 ? '1 hit' : `${hits.length} hits`} (first ${SAMPLE_SEARCH_MAX_HITS} shown). The MCP search tool returns the same list.`}
           </p>
-          {hits[0] && <SampleHitCard hit={hits[0]} />}
+          {hits.map((hit) => <SampleHitCard key={hit.id} hit={hit} />)}
           {hits.length > 0 && (
             <details className="sv-api-sample__json">
               <summary>Response JSON</summary>

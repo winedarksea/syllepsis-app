@@ -165,6 +165,15 @@ pub struct GraphPriorEdge {
     pub target: String,
 }
 
+/// Two notes joined by a link in either one's text (`source` is the one that links; for a pair that
+/// links both ways, the first by id).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct GraphLinkEdge {
+    pub source: String,
+    pub target: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphProviderMetadata {
@@ -221,6 +230,7 @@ pub struct GraphAnalysisResult {
     pub clusters: Vec<GraphCluster>,
     pub semantic_edges: Vec<GraphSemanticEdge>,
     pub prior_edges: Vec<GraphPriorEdge>,
+    pub link_edges: Vec<GraphLinkEdge>,
     pub provider: GraphProviderMetadata,
     pub summary: GraphAnalysisSummary,
     #[serde(skip_serializing_if = "Option::is_none")]

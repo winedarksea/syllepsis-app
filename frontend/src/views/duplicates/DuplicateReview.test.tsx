@@ -6,7 +6,7 @@ import { clearSkippedPairsForTests } from './duplicateReviewQueue';
 import { fakeViewportWidth } from '../../test/fakeViewportWidth';
 import { useStore } from '../../lib/store';
 import { unlockedNote } from '../../editor/editorTestFixtures';
-import type { DuplicateReviewPair, MergeNotesRequest, NoteDto, OverlapCandidate } from '../../types';
+import type { DuplicateReviewPair, MergeNotesRequest, NoteDto, OverlapCandidate, WordingComparison } from '../../types';
 
 const mocks = vi.hoisted(() => ({
   duplicateReviewQueue: vi.fn<() => Promise<DuplicateReviewPair[]>>(),
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   linkDuplicatePair: vi.fn<(fromId: string, toId: string) => Promise<NoteDto>>(),
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   overlapCandidates: vi.fn<(id: string) => Promise<OverlapCandidate[]>>(),
+  compareNoteWording: vi.fn<() => Promise<WordingComparison | null>>(async () => null),
   renderNoteMarkdown: vi.fn(async ({ markdown }: { markdown?: string | null }) => `<p>${markdown ?? ''}</p>`),
 }));
 
@@ -101,6 +102,20 @@ describe('DuplicateReview', () => {
     for (const mark of container.querySelectorAll('mark.dr-match')) {
       expect(mark.textContent).toBe(SHORT_BODY);
     }
+  });
+
+  it('leads with Flag for review, not Merge, where the notes give different values', async () => {
+    const range = { byte_start: 0, byte_end: 2 };
+    mocks.compareNoteWording.mockResolvedValueOnce({
+      relation: 'different_values',
+      differences: [{ own_text: '10', other_text: '20', own_range: range, other_range: range, is_value: true }],
+    });
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair()]);
+    const { container } = render(<DuplicateReview />);
+    expect(await screen.findByText(/^Different values/)).toBeTruthy();
+    const actions = [...container.querySelectorAll('.dr-actions button')].map((action) => action.textContent);
+    expect(actions).toEqual(['Flag for review…', 'Link', 'Merge…', 'Keep both', 'Skip']);
+    expect(container.querySelector('.dr-actions .btn--primary')?.textContent).toBe('Flag for review…');
   });
 
   it('links the contained note to the container and removes the pair', async () => {

@@ -40,6 +40,7 @@ const categoryFallbackResult = {
   clusters: [],
   semantic_edges: [],
   prior_edges: [],
+  link_edges: [],
   provider: { id: 'category-fallback', semantic: false },
   summary: {
     note_count: 1, embedded_note_count: 0, cluster_count: 0, outlier_count: 0,

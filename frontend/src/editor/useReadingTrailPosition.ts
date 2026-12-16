@@ -13,26 +13,30 @@ export interface ReadingTrailPositionSource {
   noteId: string;
   mode: NoteScreenMode;
   title: string;
-  /** With `body`, names an untitled note in "Back to “…”" the way its list row does. */
+  /** With the body, names an untitled note in "Back to “…”" the way its list row does. */
   summary?: string;
-  body?: string;
+  /** The text as typed so far: read only when the writer leaves, so typing does not re-scan it. */
+  readBody: () => string;
   /** PIN-locked notes are named by their title alone, as in the list, so locked text never leaks. */
   pinLocked?: boolean;
 }
 
-export function useReadingTrailPosition({ noteId, mode, title, summary, body, pinLocked }: ReadingTrailPositionSource) {
-  const latest = useRef({ mode, title, summary, body, pinLocked });
+/** Returns whether Back brought the writer to this note. */
+export function useReadingTrailPosition({ noteId, mode, title, summary, readBody, pinLocked }: ReadingTrailPositionSource): boolean {
+  const latest = useRef({ mode, title, summary, readBody, pinLocked });
   useEffect(() => {
-    latest.current = { mode, title, summary, body, pinLocked };
+    latest.current = { mode, title, summary, readBody, pinLocked };
   });
 
-  useEffect(() => registerOpenNotePositionReader(() => ({
-    noteId,
-    mode: latest.current.mode,
-    // Derived only when the writer leaves, so typing does not re-scan the body.
-    title: noteListTitle({ ...latest.current, pin_locked: latest.current.pinLocked }),
-    scrollOffsets: captureEditorScrollOffsets(document.querySelector(EDITOR_ROOT_SELECTOR)),
-  })), [noteId]);
+  useEffect(() => registerOpenNotePositionReader(() => {
+    const { readBody: readLatestBody, pinLocked: locked, ...shown } = latest.current;
+    return {
+      noteId,
+      mode: shown.mode,
+      title: noteListTitle({ ...shown, body: locked ? undefined : readLatestBody(), pin_locked: locked }),
+      scrollOffsets: captureEditorScrollOffsets(document.querySelector(EDITOR_ROOT_SELECTOR)),
+    };
+  }), [noteId]);
 
   // Read at mount (the editor is keyed by note id) and kept here, so a Strict Mode effect re-run
   // still restores after the store copy is cleared.
@@ -49,4 +53,5 @@ export function useReadingTrailPosition({ noteId, mode, title, summary, body, pi
     }
     return restoreEditorScrollOffsets(scrollToRestore);
   }, [noteId, scrollToRestore]);
+  return scrollToRestore !== null;
 }

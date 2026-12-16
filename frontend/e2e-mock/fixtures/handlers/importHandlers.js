@@ -7,6 +7,8 @@
 // duplicate check are simplified to what the scenarios exercise (blank-line split, `# Heading`
 // sections, wording contained in a note).
 import { newBlankNote } from './noteHandlers.js';
+import { normalizedWording, wordingComparison } from '../wordingComparison.js';
+import { PICKED_PACK_PATH } from './packHandlers.js';
 
 export const PDF_IMPORT_PLUGIN_ID = 'pdf-import';
 export const PICKED_PDF_PATH = '/Users/reviewer/Papers/chen-2024-localization.pdf';
@@ -34,7 +36,12 @@ const FULL_CONTAINMENT = 1;
 const MOCK_COMMIT_FAILURE_MESSAGE = 'disk full';
 
 const nowIso = () => new Date().toISOString();
-const normalizedWording = (text) => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** core `shortened_at_word`. */
+function titleFromLine(line) {
+  if (line.length <= PREVIEW_TITLE_MAX_CHARS) return line;
+  return `${line.slice(0, PREVIEW_TITLE_MAX_CHARS + 1).replace(/\s+\S*$/, '').replace(/[\s.,;:]+$/, '')}…`;
+}
 
 function mintMockUlid(sequence) {
   const digits = Array.from({ length: ULID_LENGTH }, (_, position) => (
@@ -62,7 +69,7 @@ function previewTextImport(sourceText) {
     const firstLine = block.split('\n')[0];
     items.push({
       index: items.length,
-      title: firstLine.slice(0, PREVIEW_TITLE_MAX_CHARS),
+      title: titleFromLine(firstLine),
       body: block,
       block_kind: 'paragraph',
       category_context: sectionCategory,
@@ -113,11 +120,27 @@ function reviewStateOf(state, note) {
   return 'awaiting';
 }
 
-/** core's lexical repeat check, reduced to "another live note contains all of its wording". */
-function isPossibleRepeat(state, note) {
-  const wording = normalizedWording(note.body);
-  if (!wording) return false;
-  return state.liveNotes().some((other) => other.id !== note.id && normalizedWording(other.body).includes(wording));
+/** core's `PossibleRepeat` for a note another live note repeats (see wordingComparison.js), or null. */
+function possibleRepeatOf(state, note) {
+  for (const other of state.liveNotes()) {
+    const wording = other.id === note.id ? null : wordingComparison(note.body, other.body);
+    // Like core, the repeat is the note whose wording the other holds, not the one that holds it.
+    if (!wording || normalizedWording(other.body).length < normalizedWording(note.body).length) continue;
+    return {
+      note_id: note.id, match_note_id: other.id, match_title: other.title,
+      match_import_label: other.metadata.origin?.import_batch?.label ?? null, match_is_same_pair: false,
+      relation: wording.relation, difference: wording.differences[0] ?? null,
+    };
+  }
+  return null;
+}
+
+/** core `each_pair_once`. */
+function eachPairOnce(repeats) {
+  const matchOf = new Map(repeats.map((repeat) => [repeat.note_id, repeat.match_note_id]));
+  return [...repeats].sort((left, right) => left.note_id.localeCompare(right.note_id))
+    .map((repeat) => ({ ...repeat, match_is_same_pair: matchOf.get(repeat.match_note_id) === repeat.note_id }))
+    .filter((repeat) => !repeat.match_is_same_pair || repeat.note_id < repeat.match_note_id);
 }
 
 function importBatchSummaries(state) {
@@ -129,7 +152,7 @@ function importBatchSummaries(state) {
     const summary = summariesById.get(batch.id) ?? {
       id: batch.id, label: '', imported_at: null, total_count: 0, reviewed_count: 0,
       reviewed: { placed_in_book: 0, kept_as_reference: 0, merged_into_another_note: 0, trashed: 0 },
-      uncategorized_count: 0, possible_repeat_note_ids: [],
+      uncategorized_count: 0, possible_repeats: [],
     };
     summariesById.set(batch.id, summary);
     if (!summary.label) summary.label = (batch.label || '').trim();
@@ -138,7 +161,8 @@ function importBatchSummaries(state) {
     const reviewState = reviewStateOf(state, note);
     if (reviewState === 'awaiting') {
       if (note.categories.length === 0) summary.uncategorized_count += 1;
-      if (isPossibleRepeat(state, note)) summary.possible_repeat_note_ids.push(note.id);
+      const repeat = possibleRepeatOf(state, note);
+      if (repeat) summary.possible_repeats.push(repeat);
       continue;
     }
     summary.reviewed_count += 1;
@@ -148,7 +172,7 @@ function importBatchSummaries(state) {
     summary.reviewed[countField] += 1;
   }
   return [...summariesById.values()]
-    .map((summary) => ({ ...summary, possible_repeat_note_ids: [...summary.possible_repeat_note_ids].sort() }))
+    .map((summary) => ({ ...summary, possible_repeats: eachPairOnce(summary.possible_repeats) }))
     .sort((left, right) => (right.imported_at ?? '').localeCompare(left.imported_at ?? '') || right.id.localeCompare(left.id));
 }
 
@@ -158,7 +182,13 @@ export function importHandlers(state) {
   return {
     preview_text_import: ({ sourceText }) => previewTextImport(sourceText),
     list_plugins: [PDF_IMPORT_PLUGIN],
-    'plugin:dialog|open': PICKED_PDF_PATH,
+    'plugin:dialog|open': ({ options }) => (/pack/i.test(options.title) ? PICKED_PACK_PATH : PICKED_PDF_PATH),
+    read_import_recovery_copy: () => state.importRecoveryCopy,
+    save_import_recovery_copy: ({ sourceText }) => {
+      state.importRecoveryCopy = { saved_at: nowIso(), source_text: sourceText };
+      return state.importRecoveryCopy.saved_at;
+    },
+    delete_import_recovery_copy: () => { state.importRecoveryCopy = null; },
     preview_plugin_import: () => ({ items: PDF_SECTIONS.map(pdfPreviewItem), categories: [], warnings: [], frontmatter: null }),
     suggest_text_import_categories: [],
     cancel_text_import_duplicate_checks: null,

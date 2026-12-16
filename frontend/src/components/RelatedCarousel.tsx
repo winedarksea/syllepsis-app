@@ -1,20 +1,26 @@
 // A horizontal strip of notes related to a focused note, by embedding similarity. The Rust side
-// orders by a category-upweighted score but the cards show the raw cosine, so a shared category
-// never inflates the "% similar". Reused in the editor and the search view. A card opens a peek
+// orders by a category-upweighted score; a card says why its note is here in words ("Shares
+// #garden", "Similar in meaning") with the raw cosine as its tooltip. Reused in the editor and the search view. A card opens a peek
 // rather than the note, so a glance at a related note does not lose the writer's place. Its bar also
 // holds the collected notes button, and stays for it when there is nothing related.
 
 import { useState } from 'react';
 import { CollectToggle } from '../collected/CollectToggle';
 import { CollectedNotesBar, CollectedNotesButton } from '../collected/CollectedNotesButton';
+import { relatedNoteReason } from '../editor/rail/relatedNoteReason';
 import { displayTitle } from '../lib/utils';
 import type { SecondaryLoadQueue } from '../editor/useDeferredNoteSecondaryLoads';
+import { Icon } from './Icon';
 import { NotePeek } from './NotePeek';
 import { useRelatedNotes } from './useRelatedNotes';
 import './RelatedCarousel.css';
 
+const BAR_ICON_SIZE = 16;
+
 interface Props {
   noteId: string;
+  /** The note's own categories, to name the one a related note shares. */
+  noteCategories: readonly string[];
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
   /** The editor's deferred-load queue: `null` waits for it, omitted fetches at once. */
@@ -23,7 +29,9 @@ interface Props {
   hidden?: boolean;
 }
 
-export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondaryLoadQueue, hidden = false }: Props) {
+export function RelatedCarousel({
+  noteId, noteCategories, collapsed, onCollapsedChange, secondaryLoadQueue, hidden = false,
+}: Props) {
   const [peekedNote, setPeekedNote] = useState<{ noteId: string; title: string } | null>(null);
   const { loading, related } = useRelatedNotes(noteId, secondaryLoadQueue);
   // Starts as the one-line bar at every width: related notes are a detour, not part of the note.
@@ -44,12 +52,16 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
     <div className="rc-root" hidden={hidden}>
       <div className="rc-bar">
         <button
-          className="rc-label btn btn--ghost btn--sm rc-toggle"
+          type="button"
+          className="rc-toggle"
+          aria-expanded={!isCollapsed}
           onClick={() => setCollapsedState(!isCollapsed)}
           title={isCollapsed ? 'Show related notes' : 'Hide related notes'}
         >
-          <span className="rc-chevron">{isCollapsed ? '▸' : '▾'}</span>
-          Related notes ({related.length})
+          <Icon name="link" size={BAR_ICON_SIZE} />
+          Related notes
+          <span className="rc-count">{related.length}</span>
+          <Icon name={isCollapsed ? 'expand_less' : 'expand_more'} size={BAR_ICON_SIZE} className="rc-chevron" />
         </button>
         <CollectedNotesButton />
       </div>
@@ -65,8 +77,7 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
                 <div className="rc-card-title">{displayTitle(r.title, r.summary)}</div>
                 {r.summary && <div className="rc-card-summary">{r.summary}</div>}
                 <div className="rc-card-foot">
-                  <span className="rc-sim">{Math.round(r.raw_similarity * 100)}%</span>
-                  {r.shares_category && <span className="rc-shared" title="Shares a category">#</span>}
+                  <span className="rc-reason">{relatedNoteReason(r, noteCategories)}</span>
                 </div>
               </button>
               <CollectToggle

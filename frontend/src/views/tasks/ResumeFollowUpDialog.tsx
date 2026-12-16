@@ -11,15 +11,16 @@ import type { DescribedError } from '../../lib/describeError';
 import type { FinishTaskWithFollowUpRequest } from '../../types';
 import type { AttemptedFollowUp } from './finishTaskAttempts';
 import type { FinishTaskDialogSubject } from './FinishTaskDialog';
-import { FollowUpPreview } from './FollowUpPreview';
+import { shownChecklistItemText } from './checklistItemText';
+import { FinishTaskOutcome, FollowUpCountsLine } from './FinishTaskOutcome';
 import './FinishTaskDialog.css';
 
 interface ResumeFollowUpDialogProps {
   subject: FinishTaskDialogSubject;
   request: FinishTaskWithFollowUpRequest;
   followUp: Exclude<AttemptedFollowUp, { state: 'absent' }>;
-  completedCount: number;
-  leftBehindCount: number;
+  /** Unchecked items the follow-up did not take. */
+  leftBehindItems: readonly string[];
   /** The last send's failure; null when an earlier attempt is being reopened. */
   error: DescribedError | null;
   onClose: () => void;
@@ -29,10 +30,11 @@ interface ResumeFollowUpDialogProps {
 }
 
 export function ResumeFollowUpDialog({
-  subject, request, followUp, completedCount, leftBehindCount, error, onClose, onOpenFollowUp, onTryAgain,
+  subject, request, followUp, leftBehindItems, error, onClose, onOpenFollowUp, onTryAgain,
 }: ResumeFollowUpDialogProps) {
   const [submitting, setSubmitting] = useState(false);
   const alreadyDone = subject.alreadyDone === true;
+  const followUpIsUnreadable = followUp.state === 'saved' && followUp.pinLocked;
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -59,6 +61,13 @@ export function ResumeFollowUpDialog({
       }}
       actions={(
         <>
+          {!followUpIsUnreadable && (
+            <FollowUpCountsLine
+              copiedCount={request.carried_items.length}
+              newCount={request.new_items.length}
+              leftBehindCount={leftBehindItems.length}
+            />
+          )}
           {followUp.state === 'saved' && (
             <button type="button" className="btn btn--ghost" onClick={() => onOpenFollowUp(followUp.noteId)} disabled={submitting}>
               Open follow-up
@@ -92,19 +101,24 @@ export function ResumeFollowUpDialog({
           To change its items, open it. If you do not want it, move it to the Trash, then finish this task.
         </p>
       )}
-      {followUp.state === 'saved' && followUp.pinLocked ? (
+      {followUpIsUnreadable ? (
         <p className="finish-task-dialog__hint">The follow-up is locked, so its items are not shown.</p>
       ) : (
-        <FollowUpPreview
-          originalTitle={subject.title}
-          followUpTitle={request.follow_up_title}
-          counts={{
-            completed_count: completedCount, left_behind_count: leftBehindCount,
-            carried_count: request.carried_items.length, new_count: request.new_items.length,
-          }}
-          items={[...request.carried_items, ...request.new_items]}
-          categories={request.categories}
-        />
+        <>
+          <section className="finish-task-dialog__saved-follow-up" aria-label="Saved follow-up">
+            <p className="finish-task-dialog__saved-title">{request.follow_up_title || 'Untitled task'}</p>
+            <ul className="finish-task-dialog__left-behind">
+              {[...request.carried_items, ...request.new_items].map((item, index) => (
+                <li key={index}>{shownChecklistItemText(item)}</li>
+              ))}
+            </ul>
+          </section>
+          <FinishTaskOutcome
+            alreadyDone={alreadyDone}
+            leftBehindItems={leftBehindItems}
+            categories={request.categories}
+          />
+        </>
       )}
     </Dialog>
   );

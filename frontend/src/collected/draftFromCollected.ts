@@ -1,15 +1,20 @@
 // "Draft with 3 links": one new note that links every collected note in order, written in a single
 // create. It takes no category and no place in the book, and it is kept even if the writer leaves
-// it as it is: it was made on purpose, unlike a stray empty note.
+// it as it is: it was made on purpose, unlike a stray empty note. Imported sources are listed apart
+// from the writer's own notes, each with its page, so evidence is not mistaken for an idea.
 
 import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
-import { noteLinkMarkdown } from '../lib/noteLinks';
+import { escapeNoteLinkText, noteLinkMarkdown } from '../lib/noteLinks';
+import { citableNoteSourceOf, sourceCitationText } from '../lib/noteSource';
 import { useStore } from '../lib/store';
 import { showToast } from '../lib/toastStore';
+import type { SourceOrigin } from '../types';
 import { closeCollectedNotesPanel, useCollectedNotesStore } from './collectedNotesStore';
 import { loadCollectedNotes, type CollectedNotesLoad, type LoadedCollectedNote } from './loadCollectedNotes';
 
-const LINKS_HEADING = '## Collected notes';
+const OWN_NOTES_ONLY_HEADING = '## Collected notes';
+const OWN_NOTES_HEADING = '## My notes';
+const SOURCES_HEADING = '## Sources';
 
 /** A `#tag` after a space, as core reads one out of a body (markdown/dialect.rs CATEGORY_RE). */
 const INLINE_TAG_MARK = /(\s)#(?=[A-Za-z0-9])/g;
@@ -26,10 +31,26 @@ export function collectedLinkMarkdown({ label, title, note, passageTarget }: Loa
     : noteLinkMarkdown(withoutInlineTags(label), note.id);
 }
 
+/** The link and where the text came from: "[Elevation cues](…) (Blauert, Spatial Hearing, p. 12)". */
+function sourceLinkMarkdown(loaded: LoadedCollectedNote, source: SourceOrigin): string {
+  return `${collectedLinkMarkdown(loaded)} (${escapeNoteLinkText(sourceCitationText(source))})`;
+}
+
 /** Starts with an empty line, where the caret goes; each link is a paragraph of its own, so there
  * is room to write between them too. */
 export function collectedDraftBody(collected: readonly LoadedCollectedNote[]): string {
-  return `\n${[LINKS_HEADING, ...collected.map(collectedLinkMarkdown)].join('\n\n')}`;
+  const ownLinks: string[] = [];
+  const sourceLinks: string[] = [];
+  for (const loaded of collected) {
+    const source = citableNoteSourceOf(loaded.note);
+    if (source) sourceLinks.push(sourceLinkMarkdown(loaded, source));
+    else ownLinks.push(collectedLinkMarkdown(loaded));
+  }
+  const blocks = sourceLinks.length === 0 ? [OWN_NOTES_ONLY_HEADING, ...ownLinks] : [
+    ...(ownLinks.length > 0 ? [OWN_NOTES_HEADING, ...ownLinks] : []),
+    SOURCES_HEADING, ...sourceLinks,
+  ];
+  return `\n${blocks.join('\n\n')}`;
 }
 
 export function linksPhrase(count: number): string {

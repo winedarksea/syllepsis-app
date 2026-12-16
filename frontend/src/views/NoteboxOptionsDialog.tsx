@@ -2,6 +2,7 @@
 
 import { useRef } from 'react';
 import { Dialog } from '../components/Dialog';
+import type { NoteboxOftenOpenedSummary } from '../types';
 import { NOTEBOX_CLASSIFICATIONS, type NoteboxClassification, type NoteboxFilters } from './noteboxOptions';
 import { NoteboxProvenanceFields } from './notebox/NoteboxProvenanceFields';
 
@@ -12,9 +13,13 @@ interface NoteboxOptionsDialogProps {
   onDismiss: () => void;
   /** Orphans in the list's notes, counted by core; null until read. */
   orphanCount: number | null;
+  /** The threshold behind "Often opened on this device"; null until read. */
+  oftenOpenedRule: NoteboxOftenOpenedSummary | null;
 }
 
-export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss, orphanCount }: NoteboxOptionsDialogProps) {
+export function NoteboxOptionsDialog({
+  id, filters, onFiltersChange, onDismiss, orphanCount, oftenOpenedRule,
+}: NoteboxOptionsDialogProps) {
   const classificationSelect = useRef<HTMLSelectElement>(null);
 
   return (
@@ -62,6 +67,15 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss, 
           onChange={(event) => onFiltersChange({ ...filters, orphansOnly: event.target.checked })}
         />
         No incoming links or category{orphanCount === null ? '' : ` (${orphanCount})`}
+      </label>
+      <label className="notebox-options-choice">
+        <input
+          type="checkbox"
+          checked={filters.oftenOpenedOnly}
+          onChange={(event) => onFiltersChange({ ...filters, oftenOpenedOnly: event.target.checked })}
+        />
+        Often opened on this device
+        {oftenOpenedRule && ` (${oftenOpenedRule.min_opens}+ times in ${oftenOpenedRule.window_days} days)`}
       </label>
       <label className="notebox-options-choice">
         <input

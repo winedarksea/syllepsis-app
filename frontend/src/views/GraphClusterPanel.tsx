@@ -1,6 +1,6 @@
 // The Graph's keyboard-reachable side of the map. With nothing selected it lists the clusters;
-// with a cluster selected it lists the members with why each one belongs there, and the selected
-// note shows an excerpt and gets Open, Peek and Collect (graph/GraphMemberRow). Everything the canvas does by pointer is reachable here by Tab and
+// with a cluster selected it lists the members, each with an excerpt and why it belongs there, and
+// the selected note gets Open, Peek and Collect (graph/GraphMemberRow). Everything the canvas does by pointer is reachable here by Tab and
 // Enter, and opening a note is always an explicit button, never a side effect of selecting.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,6 +8,7 @@ import { NotePeek } from '../components/NotePeek';
 import { CollectedNotesButton } from '../collected/CollectedNotesButton';
 import { useStore } from '../lib/store';
 import type { GraphAnalysisNode, GraphAnalysisResult, GraphCluster } from '../types';
+import { GraphLineKey } from './graph/GraphLineKey';
 import { GraphMemberRow } from './graph/GraphMemberRow';
 import { describeGraphMemberRelations, describeGroupRelations } from './graph/graphMemberReasons';
 import {
@@ -152,11 +153,12 @@ export function GraphClusterPanel({
 
   if (!cluster && node) {
     return (
-      <aside ref={panelRef} className="gv-cluster-panel" aria-label="Graph selection">
+      <aside ref={panelRef} className="gv-cluster-panel gv-cluster-panel--selection" aria-label="Graph selection">
         {backLine}
         <header className="gv-panel-header gv-panel-header--under-back-line">
           <h3 className="gv-panel-title">{graphNodeTitle(node)}</h3>
           <p className="gv-panel-hint">{unclusteredNoteStatus(node)}</p>
+          <GraphLineKey />
         </header>
         <ul className="gv-panel-list" aria-label="Selected note">
           <GraphMemberRow
@@ -176,14 +178,17 @@ export function GraphClusterPanel({
 
   const selectedCluster = cluster!;
   return (
-    <aside ref={panelRef} className="gv-cluster-panel" aria-label="Graph selection">
+    <aside ref={panelRef} className="gv-cluster-panel gv-cluster-panel--selection" aria-label="Graph selection">
       {backLine}
       <header className="gv-panel-header gv-panel-header--under-back-line">
-        <h3 className="gv-panel-title">{selectedCluster.label}</h3>
         <div className="gv-panel-header-line">
-          <span className="gv-panel-hint">{notesPhrase(clusterMembers.length)}</span>
+          <div className="gv-panel-title-group">
+            <h3 className="gv-panel-title">{selectedCluster.label}</h3>
+            <span className="gv-panel-hint">{notesPhrase(clusterMembers.length)}</span>
+          </div>
           <button type="button" className="btn btn--sm" onClick={() => onNameCluster(selectedCluster, clusterMembers)}>Name this cluster…</button>
         </div>
+        <GraphLineKey />
       </header>
       <ul className="gv-panel-list" aria-label={`Notes in ${selectedCluster.label}`}>
         {clusterMembers.map((member, index) => {

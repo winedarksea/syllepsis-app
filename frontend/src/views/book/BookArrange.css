@@ -101,3 +101,8 @@
   color: var(--color-text-secondary);
   text-align: center;
 }
+
+.bv-completion-log__listing {
+  margin-block-end: var(--sp-3);
+  padding-inline: var(--list-gutter);
+}

@@ -63,11 +63,14 @@ function membersInDisplayOrder(members: readonly GraphAnalysisNode[]): GraphAnal
   return [...members].sort((left, right) => graphNodeTitle(left).localeCompare(graphNodeTitle(right)));
 }
 
-/** Clusters that have members on the canvas, largest first, for the cluster list. */
+/** Clusters that have members on the canvas, largest first, for the cluster list. Counted by those
+ * members: core's count includes outliers and notes without a signal, which an opened cluster does
+ * not list. */
 export function clustersWithMembers(result: GraphAnalysisResult): GraphCluster[] {
   const groups = groupNodesByCluster(result.nodes);
   return result.clusters
-    .filter((cluster) => (groups.get(cluster.id)?.length ?? 0) > 0)
+    .map((cluster) => ({ ...cluster, node_count: groups.get(cluster.id)?.length ?? 0 }))
+    .filter((cluster) => cluster.node_count > 0)
     .sort((left, right) => right.node_count - left.node_count || left.label.localeCompare(right.label));
 }
 

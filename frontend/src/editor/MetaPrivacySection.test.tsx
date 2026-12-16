@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({ api: mocks }));
 vi.mock('../components/Icon', () => ({ Icon: () => null }));
 
 const NOTE = unlockedNote({ id: 'arc' });
+const PIN_BUTTON = /^(Lock with PIN|Remove PIN lock)$/;
 
 function question(id: string, firstNoteId: string, secondNoteId: string, resolvedAt: string | null = null): OpenQuestion {
   const side = (noteId: string) => ({ note_id: noteId, title: noteId, heading_slug: null, merged_from_note_id: null });
@@ -39,7 +40,7 @@ function clickLock(note: NoteDto = NOTE) {
       saveBeforeLockChange={saveBeforeLockChange}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Locked (PIN)' }));
+  fireEvent.click(screen.getByRole('button', { name: PIN_BUTTON }));
 }
 
 beforeEach(() => {
@@ -71,7 +72,7 @@ describe('PIN-locking a note', () => {
     await waitFor(() => expect(pendingDialog()).toBeTruthy());
     expect(pendingDialog().message).toContain('the 1 question for review');
     await answer(null);
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Locked (PIN)' }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole('button', { name: PIN_BUTTON }) as HTMLButtonElement).disabled).toBe(false));
     expect(mocks.setNotePinLocked).not.toHaveBeenCalled();
     expect(saveBeforeLockChange).not.toHaveBeenCalled();
   });
@@ -97,5 +98,44 @@ describe('PIN-locking a note', () => {
     await answer(true);
     await waitFor(() => expect(mocks.setNotePinLocked).toHaveBeenCalledWith('arc', true));
     consoleError.mockRestore();
+  });
+});
+
+describe('the Private preset and what it covers', () => {
+  function renderPrivacy(lifecycle: NonNullable<NoteDto['metadata']['lifecycle']>) {
+    const patchMeta = vi.fn();
+    const note = { ...NOTE, metadata: { ...NOTE.metadata, lifecycle } };
+    render(
+      <MetaPrivacySection
+        note={note} isOpen onToggle={() => {}} patchMeta={patchMeta} onPersistedChange={() => {}}
+        saveBeforeLockChange={saveBeforeLockChange}
+      />,
+    );
+    return patchMeta;
+  }
+
+  it('changes one effect without touching the others or the PIN', () => {
+    const patchMeta = renderPrivacy({ hidden: true, archived: true });
+    fireEvent.click(screen.getByRole('switch', { name: 'Exclude from search' }));
+    expect(patchMeta).toHaveBeenCalledWith({ lifecycle: { hidden: true, archived: true, exclude_from_search: true } });
+    expect(mocks.setNotePinLocked).not.toHaveBeenCalled();
+  });
+
+  it('shows a partial choice as Custom, and turns on all three from there', () => {
+    const patchMeta = renderPrivacy({ hidden: true });
+    const preset = screen.getByRole('checkbox', { name: 'Private' });
+    expect(preset.getAttribute('aria-checked')).toBe('mixed');
+    expect(preset.textContent).toContain('Custom');
+    fireEvent.click(preset);
+    expect(patchMeta).toHaveBeenCalledWith({
+      lifecycle: { hidden: true, exclude_from_search: true, exclude_from_publish: true },
+    });
+  });
+
+  it('says beside the disabled PIN button why it cannot be used', () => {
+    usePinLockStore.setState({ status: null });
+    renderPrivacy({});
+    expect((screen.getByRole('button', { name: PIN_BUTTON }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Set a PIN in Settings to protect this note.')).toBeTruthy();
   });
 });

@@ -3,7 +3,9 @@
 // remounts every per-book component.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { awaitAllPendingBookWrites } from './lib/pendingBookWrites';
 import { useStore, type View } from './lib/store';
+import { showToast } from './lib/toastStore';
 import { api } from './lib/api';
 import { Sidebar } from './components/Sidebar';
 import { BookView } from './views/BookView';
@@ -16,7 +18,7 @@ import { TasksView } from './views/tasks/TasksView';
 import { WorldView } from './views/WorldView';
 import { PrivacyView } from './views/PrivacyView';
 import { TrashView } from './views/TrashView';
-import { PacksView } from './views/PacksView';
+import { PacksView } from './views/packs/PacksView';
 import { TextImportView } from './views/text-import/TextImportView';
 import { Diagnostics } from './views/Diagnostics';
 import { DuplicateReview } from './views/duplicates/DuplicateReview';
@@ -249,6 +251,12 @@ export function Workspace() {
           setMobileSidebarOpen(false);
           return;
         }
+      }
+      // A note left a moment ago may still be saving, whichever view is open now.
+      if (!(await awaitAllPendingBookWrites())) {
+        showToast({ kind: 'error', message: 'A note could not be saved, so this book stays open' });
+        setMobileSidebarOpen(false);
+        return;
       }
     } finally {
       switchInProgress.current = false;

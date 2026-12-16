@@ -9,10 +9,10 @@ import App from '../App';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import type { BookInfo, MassDeletionRefusal, NoteLoadIssue, PinLockStatus } from '../types';
-import { answerTextInputDialog } from '../components/confirmDialogTestHelpers';
 import { deferred } from '../editor/editorTestFixtures';
 import type { Editor } from '../editor/Editor';
 import type { Sidebar } from '../components/Sidebar';
+import { createSerializedSaver } from '../editor/serializedSave';
 import { openNoteInOtherBook } from '../lib/openNoteInOtherBook';
 import { createChecklistTickQueue } from './tasks/checklistTickQueue';
 
@@ -225,8 +225,8 @@ describe('swapping the open book', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     fireEvent.click(screen.getByRole('button', { name: /choose pack file/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /create new book from this pack/i }));
-    expect(await answerTextInputDialog('Book B')).toBe('Name for the new book:');
+    fireEvent.click(await screen.findByRole('button', { name: 'Create new book' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create new book…' }));
 
     await screen.findByText(/b\/broken\.md/);
     expect(useStore.getState().book?.path).toBe(bookB.path);
@@ -326,6 +326,23 @@ describe('swapping the open book', () => {
     await act(async () => { finishFirstTick(); });
     await waitFor(() => expect(useStore.getState().book).toBeNull());
     expect(apiMocks.setChecklistItemChecked).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[true, null], [false, bookA]])('switching books waits for the save of a note just left (saved: %s)', async (saved, bookAfterwards) => {
+    openBookAWithPerBookState();
+    useStore.setState({ view: 'search', editingNoteId: null });
+    render(<App />);
+    const leftNoteSave = deferred<boolean>();
+    void createSerializedSaver({
+      persistLatestContent: () => leftNoteSave.promise, readEditRevision: () => 1, markClean: vi.fn(), reportUnexpectedError: vi.fn(),
+    }).save();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Switch book' })); });
+    expect(useStore.getState().book).toEqual(bookA);
+
+    await act(async () => { leftNoteSave.resolve(saved); });
+    await waitFor(() => expect(screen.queryByRole<HTMLButtonElement>('button', { name: 'Switch book' })?.disabled ?? false).toBe(false));
+    expect(useStore.getState().book).toEqual(bookAfterwards);
   });
 
   it('opening a note in another book waits for them too', async () => {

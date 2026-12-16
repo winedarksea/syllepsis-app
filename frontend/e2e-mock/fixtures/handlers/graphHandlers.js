@@ -61,6 +61,19 @@ export function buildPriorEdges(notes) {
     .map((note) => ({ source: note.id, target: note.prior.target.note }));
 }
 
+/** Like core's graph_analysis::edges::link_edges: one edge per pair where either note links to the other. */
+export function buildLinkEdges(notes) {
+  const edges = [];
+  notes.forEach((note, index) => {
+    notes.slice(index + 1).forEach((other) => {
+      const links = (from, to) => from.body.includes(`syllepsis://note/${to.id})`) || from.body.includes(`syllepsis://note/${to.id}#`);
+      if (links(note, other)) edges.push({ source: note.id, target: other.id });
+      else if (links(other, note)) edges.push({ source: other.id, target: note.id });
+    });
+  });
+  return edges;
+}
+
 export function buildGraphAnalysis(book, mode) {
   const { categories, notes } = book;
   const clusterCount = categories.length + 1;
@@ -108,7 +121,7 @@ export function buildGraphAnalysis(book, mode) {
   const priorEdges = buildPriorEdges(notes);
 
   return {
-    mode, nodes, clusters, semantic_edges: semanticEdges, prior_edges: priorEdges,
+    mode, nodes, clusters, semantic_edges: semanticEdges, prior_edges: priorEdges, link_edges: buildLinkEdges(notes),
     provider: { id: 'embeddinggemma-2', semantic: true },
     summary: {
       note_count: nodes.length, embedded_note_count: nodes.length, cluster_count: clusters.length,

@@ -12,6 +12,7 @@ import { PageHeader } from '../components/PageHeader';
 import { NewNoteMenu } from '../components/NewNoteMenu';
 import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from '../lib/newNoteActions';
 import type { ListSortOrder } from '../lib/listSortOrder';
+import type { NoteboxOftenOpenedSummary } from '../types';
 import { NoteboxOptionsDialog } from './NoteboxOptionsDialog';
 import {
   NOTEBOX_SCOPES, activeNoteboxFilterCount, type NoteboxFilters, type NoteboxScope,
@@ -37,6 +38,8 @@ interface NoteboxHeaderProps {
   selectAvailable: boolean;
   /** Orphans in the current scope (the Filters option's count); null until read. */
   orphanCount: number | null;
+  /** The threshold behind "Often opened on this device"; null until read. */
+  oftenOpenedRule: NoteboxOftenOpenedSummary | null;
   /** The Filters sheet is open; the list reads the orphan count only while it is. */
   filtersOpen: boolean;
   onFiltersOpenChange: (open: boolean) => void;
@@ -80,7 +83,7 @@ function NoteboxScopeMenu({
 
 export function NoteboxHeader({
   scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
-  selectAvailable, orphanCount, filtersOpen, onFiltersOpenChange,
+  selectAvailable, orphanCount, oftenOpenedRule, filtersOpen, onFiltersOpenChange,
 }: NoteboxHeaderProps) {
   const filtersDialogId = useId();
   const closeFilters = () => onFiltersOpenChange(false);
@@ -138,6 +141,7 @@ export function NoteboxHeader({
           onFiltersChange={onFiltersChange}
           onDismiss={closeFilters}
           orphanCount={orphanCount}
+          oftenOpenedRule={oftenOpenedRule}
         />
       )}
     </div>

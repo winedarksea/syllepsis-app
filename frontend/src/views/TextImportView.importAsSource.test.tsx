@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { TextImportView } from './text-import/TextImportView';
 import { useConfirmDialogStore } from '../lib/confirmDialogStore';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import type { TextImportCommitRequest } from '../types';
 import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
-import { commitReport, preview, stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
+import { commitReport, preview, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
 
 const MINTED_SOURCE_ID = '01jf3k6w0000000000000000cd';
 const MINTED_BATCH_ID = '01jf3k6w0000000000000000ef';
@@ -30,6 +31,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));
@@ -59,10 +61,10 @@ async function previewAsSource(titles: string[]) {
   fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'source text' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
   await screen.findByText(`${titles.length} notes ready.`, { exact: false });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
+  fireEvent.click(screen.getByRole('button', { name: 'External source' }));
 }
 
-describe('TextImportView Import as source', () => {
+describe('TextImportView Who wrote this?', () => {
   it('waits for a source title, then sends the source with the commit', async () => {
     await previewAsSource(['Alpha', 'Beta']);
     const importButton = screen.getByRole('button', { name: /Import 2 notes/ });
@@ -106,9 +108,9 @@ describe('TextImportView Import as source', () => {
     expect(commitRequest(1).items.map((item) => item.title)).toEqual(['Beta']);
   });
 
-  it('imports own notes with only the batch label when the toggle is off', async () => {
+  it('imports own notes with only the batch label', async () => {
     await previewAsSource(['Alpha', 'Beta']);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
+    fireEvent.click(screen.getByRole('button', { name: 'My writing' }));
     fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
     expect(commitRequest(0).origin).toEqual({ import_batch_label: PASTED_TEXT_IMPORT_LABEL });
@@ -116,7 +118,8 @@ describe('TextImportView Import as source', () => {
 });
 
 describe('TextImportView Keep all as reference', () => {
-  const keepBox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep all as reference' });
+  const keepSwitch = () => screen.getByRole<HTMLButtonElement>('switch', { name: 'Keep all as reference' });
+  const keepsAll = () => keepSwitch().getAttribute('aria-checked') === 'true';
 
   it('is off for a source, previews its effect, and is sent again for the remainder of a part-way import', async () => {
     apiMocks.commitTextImport
@@ -124,14 +127,14 @@ describe('TextImportView Keep all as reference', () => {
       .mockResolvedValueOnce(commitReport({ imported: ['n2'], imported_item_positions: [0] }));
     await previewAsSource(['Alpha', 'Beta']);
     fireEvent.change(screen.getByLabelText('Source title'), { target: { value: 'Chen et al.' } });
-    expect(keepBox().checked).toBe(false);
-    fireEvent.click(keepBox());
+    expect(keepsAll()).toBe(false);
+    fireEvent.click(keepSwitch());
     expect(screen.getByText(/^2 notes will stay outside the manuscript\./)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
     await screen.findByText(/Imported 1 note before the import stopped/);
     // The rest joins the saved notes, so the choice is fixed until a new preview.
-    expect(keepBox().checked && keepBox().disabled).toBe(true);
+    expect(keepsAll() && keepSwitch().disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Import 1 note/ }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
     expect([commitRequest(0).keep_as_reference, commitRequest(1).keep_as_reference]).toEqual([true, true]);
@@ -140,12 +143,12 @@ describe('TextImportView Keep all as reference', () => {
   it('is off and unavailable with a placement, and works for the writer\'s own notes', async () => {
     useStore.setState({ categories: [{ name: 'lab', long_name: 'Lab', heading_level: 1, hidden_in_lists: false }] });
     await previewAsSource(['Alpha', 'Beta']);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
-    fireEvent.click(keepBox());
+    fireEvent.click(screen.getByRole('button', { name: 'My writing' }));
+    fireEvent.click(keepSwitch());
     const placement = screen.getByRole('combobox', { name: 'Placement' });
     fireEvent.change(placement, { target: { value: 'category' } });
-    expect(keepBox().checked).toBe(false);
-    expect(keepBox().disabled).toBe(true);
+    expect(keepsAll()).toBe(false);
+    expect(keepSwitch().disabled).toBe(true);
     expect(screen.getByText(/^Not available with this placement/)).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'lab' } });
     fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
@@ -175,13 +178,13 @@ describe('TextImportView after a part-way import', () => {
   async function previewOwnNotes() {
     useStore.setState({ categories: [LAB] });
     await previewAsSource(['Alpha', 'Beta']);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
+    fireEvent.click(screen.getByRole('button', { name: 'My writing' }));
   }
 
   it('locks Placement with the reason, until a new preview', async () => {
     await previewOwnNotes();
     expect(select('Placement').disabled).toBe(false);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep all as reference' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Keep all as reference' }));
     await importPartWay();
     expect(select('Placement').disabled).toBe(true);
     expect(describedBy(select('Placement'))).toMatch(LOCK_REASON);

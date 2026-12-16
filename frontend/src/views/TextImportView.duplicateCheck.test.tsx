@@ -4,11 +4,12 @@
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import type { ImportDuplicateCheckItem, ImportDuplicateCheckReport } from '../types';
 import { DUPLICATE_CHECK_PAGE_SIZE, useImportDuplicateCheck } from './text-import/useImportDuplicateCheck';
 import { toEditableImportItems } from './text-import/previewItemKeys';
-import { preview, stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
+import { preview, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
 import { queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 
 const apiMocks = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
   getNote: vi.fn(),
   renderNoteMarkdown: vi.fn(),
 }));

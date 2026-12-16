@@ -66,6 +66,8 @@ export interface NoteboxFilters {
   fromSource: NoteboxSourceFilter | null;
   /** Only notes with no incoming link and no category (the Orphan rule, counted by core). */
   orphansOnly: boolean;
+  /** Only notes opened often on this device (core's Evergreen rule). */
+  oftenOpenedOnly: boolean;
 }
 
 export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
@@ -75,6 +77,7 @@ export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
   provenance: 'any',
   fromSource: null,
   orphansOnly: false,
+  oftenOpenedOnly: false,
 };
 
 export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
@@ -83,5 +86,6 @@ export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
     + Number(filters.includePrivate !== DEFAULT_NOTEBOX_FILTERS.includePrivate)
     + Number(filters.provenance !== DEFAULT_NOTEBOX_FILTERS.provenance)
     + Number(filters.fromSource !== null)
-    + Number(filters.orphansOnly !== DEFAULT_NOTEBOX_FILTERS.orphansOnly);
+    + Number(filters.orphansOnly !== DEFAULT_NOTEBOX_FILTERS.orphansOnly)
+    + Number(filters.oftenOpenedOnly !== DEFAULT_NOTEBOX_FILTERS.oftenOpenedOnly);
 }

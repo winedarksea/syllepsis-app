@@ -2,14 +2,15 @@
 // (findRenderedHeadingBySlug), the same lookup a heading link uses.
 
 import { findRenderedHeadingBySlug } from '../../lib/noteHeadingJump';
+import { showToast } from '../../lib/toastStore';
 import type { NoteScreenMode } from '../../types';
 import type { NoteOutlineHeading } from './noteOutline';
 
 const READ_MODE_BODY_SELECTOR = '.editor-read-body';
 const EDIT_MODE_BODY_SELECTOR = '.lexical-content-editable';
 
-export const OUTLINE_HEADING_NOT_ON_SCREEN_NOTICE = 'That heading is not on screen yet. Try again in a moment.';
-export const OUTLINE_HEADING_READ_MODE_ONLY_NOTICE = 'Edit mode shows that heading as text. Switch to Read to jump to it.';
+const OUTLINE_HEADING_NOT_ON_SCREEN_NOTICE = 'That heading is not on screen yet. Try again in a moment.';
+const OUTLINE_HEADING_READ_MODE_ONLY_NOTICE = 'Edit mode shows that heading as text. Switch to Read to jump to it.';
 
 export type OutlineJumpOutcome = 'scrolled' | 'not-on-screen' | 'read-mode-only';
 
@@ -28,4 +29,14 @@ export function scrollNoteBodyToHeading(
   if (!heading) return 'not-on-screen';
   heading.scrollIntoView({ block: 'start' });
   return 'scrolled';
+}
+
+/** The same, telling the reader when the heading could not be reached. */
+export function jumpToOutlineHeading(
+  editorContainer: HTMLElement | null, outlineHeading: NoteOutlineHeading, mode: NoteScreenMode,
+): void {
+  if (!editorContainer) return;
+  const outcome = scrollNoteBodyToHeading(editorContainer, outlineHeading, mode);
+  if (outcome === 'not-on-screen') showToast({ kind: 'info', message: OUTLINE_HEADING_NOT_ON_SCREEN_NOTICE });
+  if (outcome === 'read-mode-only') showToast({ kind: 'info', message: OUTLINE_HEADING_READ_MODE_ONLY_NOTICE });
 }

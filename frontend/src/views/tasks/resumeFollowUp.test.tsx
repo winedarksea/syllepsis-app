@@ -13,7 +13,7 @@ import { useFinishTaskFlow, type FinishTaskSubject } from './useFinishTaskFlow';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 vi.mock('../../lib/api', () => ({
-  api: { getNote: vi.fn(), finishTaskWithFollowUp: vi.fn(), resolveNoteLink: vi.fn() },
+  api: { getNote: vi.fn(), finishTaskWithFollowUp: vi.fn(), findUnfinishedFollowUp: vi.fn(), resolveNoteLink: vi.fn() },
 }));
 
 const SUBJECT: FinishTaskSubject = {
@@ -58,6 +58,7 @@ async function finishAndFailToCloseTheTask() {
 
 beforeEach(() => {
   savedFollowUp = null;
+  vi.mocked(api.findUnfinishedFollowUp).mockReset().mockResolvedValue(null);
   useStore.setState({ book: BOOK_A });
   vi.mocked(api.resolveNoteLink).mockReset().mockImplementation(async () => savedFollowUp?.id ?? null);
   vi.mocked(api.getNote).mockReset().mockImplementation(async () => savedFollowUp!);
@@ -84,8 +85,8 @@ describe('resuming an unfinished follow-up', () => {
     expect(within(dialog).getByRole('alert').textContent).toContain('The task is still open');
     expect(dialog.textContent).toContain('The follow-up is already saved');
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Mark done without follow-up' })).toBeNull();
-    expect(dialog.textContent).toContain('1 completed · 1 carried forward · 1 left behind');
+    expect(within(dialog).queryByRole('button', { name: 'Finish only…' })).toBeNull();
+    expect(dialog.textContent).toContain('1 copied · 1 left behind');
   });
 
   it('Keep active, then finishing again, even with every item ticked since, uses the same follow-up', async () => {
@@ -114,6 +115,34 @@ describe('resuming an unfinished follow-up', () => {
     render(<Harness />);
     await act(async () => { await flow.requestFinishWithFollowUp(SUBJECT); });
     expect(within(dialogNow()).getByRole('button', { name: 'Finish with this follow-up' })).toBeTruthy();
+  });
+
+  it('after a restart, resumes from what the saved follow-up records, linking it as it is now', async () => {
+    const followUpId = 'note-follow-up-01jf0000000000000000000001';
+    savedFollowUp = followUpNote(followUpId);
+    vi.mocked(api.findUnfinishedFollowUp).mockResolvedValue({
+      follow_up_id: followUpId, title: 'Second swing', categories: [], pin_locked: false,
+      carried_items: ['sand'], new_items: ['oil the chain'],
+    });
+    vi.mocked(api.finishTaskWithFollowUp).mockReset()
+      .mockResolvedValue({ original: {}, follow_up: savedFollowUp } as FinishTaskWithFollowUpOutcome);
+    render(<Harness />);
+    await requestDone(SUBJECT);
+    expect(dialogNow().textContent).toContain('The follow-up is already saved');
+    expect(dialogNow().textContent).toContain('oil the chain');
+    await press('Finish with this follow-up');
+    expect(sentRequests()).toEqual([expect.objectContaining({
+      original_id: 'task-1', follow_up_ulid: '01jf0000000000000000000001', links_saved_follow_up_only: true,
+    })]);
+  });
+
+  it('a failed look for an interrupted finish does not keep the task from being finished', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(api.findUnfinishedFollowUp).mockRejectedValue(new Error('busy'));
+    render(<Harness />);
+    await requestDone(SUBJECT);
+    expect(within(dialogNow()).getByRole('button', { name: 'Finish and create follow-up' })).toBeTruthy();
+    warn.mockRestore();
   });
 
   it('opens the saved follow-up, where its items can be changed', async () => {

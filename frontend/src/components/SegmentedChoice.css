@@ -1,0 +1,28 @@
+.segmented-choice {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+.segmented-choice__label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.segmented-choice__strip {
+  display: flex;
+  inline-size: 100%;
+}
+
+.segmented-choice__strip .segmented__item {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding-inline: var(--sp-2);
+  font-size: var(--font-size-sm);
+}
+
+/* A fill of the accent, not the grey every hovered control gets, marks the standing choice. */
+.segmented-choice__strip .segmented__item[aria-pressed='true'] {
+  background: var(--color-accent-subtle);
+  font-weight: 600;
+}

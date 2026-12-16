@@ -3,6 +3,7 @@
 use sha2::{Digest, Sha256};
 
 use super::coverage::GraphEmbeddingCoverage;
+use super::edges::link_edges;
 use super::SemanticGraphCorpus;
 use crate::config::GraphConfig;
 use crate::embeddings::{configured_model_fingerprint, load_embedding_corpus, Embedding};
@@ -58,6 +59,7 @@ impl SemanticGraphCorpus {
             .collect();
         Ok(Self {
             fingerprint,
+            link_edges: link_edges(&notes),
             notes,
             centroids,
             embedded_note_indices,

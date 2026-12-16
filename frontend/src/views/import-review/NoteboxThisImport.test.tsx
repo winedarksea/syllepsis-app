@@ -11,7 +11,7 @@ import type { BookConfig, BookInfo, NoteDto } from '../../types';
 import { memoryLocalStorage, noteboxNoteFixture } from '../noteboxTestFixtures';
 import { readNoteboxScopePreference, writeNoteboxScopePreference } from '../noteboxScopePreference';
 import { UnsortedQueue } from '../UnsortedQueue';
-import { importBatchSummary, importedNote } from './importReviewTestFixtures';
+import { importBatchSummary, importedNote, possibleRepeat } from './importReviewTestFixtures';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 vi.mock('../../lib/api', () => ({
@@ -22,6 +22,7 @@ vi.mock('../../lib/api', () => ({
     listOpenQuestions: vi.fn(async () => []),
     getNote: vi.fn(),
     overlapCandidates: vi.fn(async () => []),
+    compareNoteWording: vi.fn(async () => null),
     sidebarSummary: vi.fn(async () => ({ categories: [], unsorted_note_count: 0, category_note_counts: {} })),
     getBookConfig: vi.fn(),
   },
@@ -43,7 +44,13 @@ const activeNotes: NoteDto[] = [
 
 const batch = importBatchSummary({
   id: BATCH_ID, label: 'trials.md', total_count: 5, reviewed_count: 2,
-  uncategorized_count: 1, possible_repeat_note_ids: ['trial-1-again'],
+  uncategorized_count: 1, possible_repeats: [possibleRepeat('trial-1-again', {
+    relation: 'different_values',
+    difference: {
+      own_text: '10°', other_text: '20°', is_value: true,
+      own_range: { byte_start: 0, byte_end: 4 }, other_range: { byte_start: 0, byte_end: 4 },
+    },
+  })],
 });
 
 beforeEach(() => {
@@ -126,8 +133,10 @@ describe('Notebox This import', () => {
     }]);
     writeNoteboxScopePreference(BOOK, 'this_import');
     render(<UnsortedQueue />);
-    expect(await screen.findByRole('button', { name: 'Compare Trial 1 again with the note it repeats' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Compare Trial 1 with the note it repeats' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Compare pair: Trial 1 again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Compare pair: Trial 1' })).toBeNull();
+    const relation = document.querySelector('.possible-repeat')?.textContent;
+    expect(relation).toBe('Different values · 10° and 20°With “My own note” · already in this book');
     fireEvent.click(await screen.findByRole('button', { name: '1 unresolved question' }));
     expect(useStore.getState().view).toBe('duplicate_review');
   });

@@ -1,4 +1,4 @@
-/* Collected notes: the Collect toggle, the "Collected · 3" button and its bar, the excerpt shared
+/* Collected notes: the Collect toggle, the "Collected this session" button and its bar, the excerpt shared
    with the Graph's selected note, and the panel. Colour, height and touch size come from .btn. */
 :root {
   --collected-excerpt-lines: 4;
@@ -109,6 +109,7 @@
 }
 
 .collected-notes-panel__hint {
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-meta);
 }
@@ -146,6 +147,12 @@
 .collected-entry__origin {
   color: var(--color-text-secondary);
   font-size: var(--font-size-meta);
+}
+
+/* Words from a source read as a quotation, never as the writer's own. */
+.collected-entry--source .collected-excerpt {
+  padding-inline-start: var(--sp-3);
+  border-inline-start: 2px solid var(--color-secondary);
 }
 
 .collected-entry__actions {

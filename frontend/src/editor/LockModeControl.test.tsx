@@ -65,7 +65,7 @@ describe('LockModeControl', () => {
     const onChange = vi.fn();
     render(<LockModeControl note={lockedNote()} onPersistedChange={onChange} saveBeforeLockChange={savedFirst} />);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Lock mode' }), { target: { value: 'none' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Editing lock' }), { target: { value: 'none' } });
 
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(apiMocks.setNoteLock).toHaveBeenCalledWith('note-1', 'none');
@@ -76,7 +76,7 @@ describe('LockModeControl', () => {
     render(<LockModeControl note={lockedNote('2099-01-01T12:00:00Z')} onPersistedChange={onChange} saveBeforeLockChange={savedFirst} />);
 
     expect(await screen.findByText(/unlock requested — takes effect at/i)).toBeTruthy();
-    expect((screen.getByRole('combobox', { name: 'Lock mode' }) as HTMLSelectElement).value).toBe('unlock_delay');
+    expect((screen.getByRole('combobox', { name: 'Editing lock' }) as HTMLSelectElement).value).toBe('unlock_delay');
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(apiMocks.cancelNoteUnlockRequest).toHaveBeenCalledWith('note-1'));
@@ -118,7 +118,7 @@ describe('LockModeControl', () => {
     apiMocks.setNoteLock.mockImplementation(async () => { order.push('lock'); return lockedNote(); });
     render(<LockModeControl note={lockedNote()} onPersistedChange={vi.fn()} saveBeforeLockChange={saveBeforeLockChange} />);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Lock mode' }), { target: { value: 'fact_check_gate' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Editing lock' }), { target: { value: 'fact_check_gate' } });
 
     await waitFor(() => expect(order).toEqual(['save', 'lock']));
   });
@@ -127,7 +127,7 @@ describe('LockModeControl', () => {
     const onChange = vi.fn();
     render(<LockModeControl note={lockedNote()} onPersistedChange={onChange} saveBeforeLockChange={async () => false} />);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Lock mode' }), { target: { value: 'none' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Editing lock' }), { target: { value: 'none' } });
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/unsaved changes could not be saved/i);
     expect(apiMocks.setNoteLock).not.toHaveBeenCalled();

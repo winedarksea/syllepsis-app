@@ -5,7 +5,8 @@ import { noteCountText } from '../../lib/noteCountText';
 import { useStore } from '../../lib/store';
 import { categoriesForPickers } from '../../lib/categoryVisibility';
 import { Icon } from '../../components/Icon';
-import { PageHeader } from '../../components/PageHeader';
+import { PAGE_HEADER_NARROW_SHELL_QUERY, PageHeader } from '../../components/PageHeader';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import type {
   NoteDto,
   TextImportOptions,
@@ -13,6 +14,7 @@ import type {
   TextImportPreview,
   TextImportPreviewItem,
 } from '../../types';
+import { ImportActions } from './ImportActions';
 import { ImportControls, TEXT_SOURCE } from './ImportControls';
 import { useImportPluginList } from './useImportPluginList';
 import { ImportPreviewGroupList } from './ImportPreviewGroupList';
@@ -38,6 +40,7 @@ import { keepAsReferenceRequestField } from './importKeepAsReference';
 import { importPreviewSections, previewCardAt, type ImportPreviewSection } from './importSectionIndex';
 import { ImportReviewResumeCard } from '../import-review/ImportReviewResumeCard';
 import { openImportReview } from '../import-review/openImportReview';
+import { importPreviewSummary } from './importPreviewSummary';
 import { importPrimaryAction, previewBasisFor, previewInputsChanged } from './importPreviewBasis';
 import {
   sourceChoiceCommitBlockReason, sourceChoiceForNewImport, sourceChoiceForPickedFile, type ImportSourceChoice,
@@ -52,11 +55,6 @@ import './TextImportView.css';
 
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
-
-// The intro names plug-ins only when one can run here, so a device without any does not advertise them.
-const INTRO_WITH_IMPORT_PLUGINS =
-  'Bring in text from a paste, a file, or an import plugin, preview the split, then import as notes.';
-const INTRO_TEXT_ONLY = 'Bring in text from a paste or a .txt or .md file, preview the split, then import as notes.';
 
 export function TextImportView() {
   const { categories } = useStore();
@@ -77,6 +75,10 @@ export function TextImportView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewsRun, setPreviewsRun] = useState(0);
+  const previewPaneRef = useRef<HTMLElement>(null);
+  // One column: the form, then the preview, with Preview and Import held under both.
+  const actionsBelowForm = useMediaQuery(PAGE_HEADER_NARROW_SHELL_QUERY);
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
@@ -121,7 +123,14 @@ export function TextImportView() {
       };
     });
     resetLlmState();
+    setPreviewsRun((count) => count + 1);
   }, [resetLlmState, updateDraft]);
+
+  // Stacked below the form, a new preview would arrive out of sight. A restored draft does not
+  // count: the writer may have been in the form.
+  useEffect(() => {
+    if (previewsRun > 0 && actionsBelowForm) previewPaneRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [actionsBelowForm, previewsRun]);
 
   /** Resolves true when there is nothing to lose, or the user agreed to drop their preview edits. */
   const confirmDiscardPreviewEdits = useCallback(
@@ -318,15 +327,26 @@ export function TextImportView() {
     card?.focus({ preventScroll: true });
   }, []);
 
+  const importActions = (
+    <ImportActions
+      source={source}
+      activePlugin={activePlugin}
+      hasPreview={preview !== null}
+      previewDisabled={busy || (source === TEXT_SOURCE && !sourceText.trim())}
+      onPreviewText={runPreview}
+      onChoosePluginFile={choosePluginFile}
+      commitDisabled={commitDisabled}
+      commitCount={commitEntries.length}
+      onCommit={commitImport}
+      primaryAction={primaryAction}
+    />
+  );
+
   return (
     <div className="ti-root">
-      <PageHeader
-        title="Note Import"
-        secondary={
-          <p className="ti-subtitle">{importPlugins.length > 0 ? INTRO_WITH_IMPORT_PLUGINS : INTRO_TEXT_ONLY}</p>
-        }
-      />
+      <PageHeader title="Note Import" />
 
+      <div className="ti-scroll">
       {notice && <div className="ti-notice" onClick={() => setNotice(null)}>{notice}</div>}
       {error && <div className="ti-error" onClick={() => setError(null)}>{error}</div>}
       {recovery && (
@@ -344,44 +364,49 @@ export function TextImportView() {
 
       <div className="ti-body">
         <section className="ti-panel ti-controls-pane">
-          <ImportControls
-            source={source}
-            importPlugins={importPlugins}
-            activePlugin={activePlugin}
-            onSourceChange={changeSource}
-            sourceText={sourceText}
-            onSourceTextChange={(text) => updateDraft({ sourceText: text, sourceFileName: null })}
-            onChooseFile={chooseFile}
-            onChoosePluginFile={choosePluginFile}
-            options={options}
-            onOptionChange={updateOption}
-            placementMode={placementMode}
-            onPlacementModeChange={(mode) => updateDraft({ placementMode: mode })}
-            placementCategory={placementCategory}
-            onPlacementCategoryChange={(category) => updateDraft({ placementCategory: category })}
-            placementNoteId={placementNoteId}
-            onPlacementNoteIdChange={(noteId) => updateDraft({ placementNoteId: noteId })}
-            categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
-            notes={notes}
-            sourceChoice={sourceChoice}
-            onSourceChoiceChange={changeSourceChoice}
-            keepAsReference={keepAsReference}
-            onKeepAsReferenceChange={(keep) => updateDraft({ keepAsReference: keep })}
-            busy={busy}
-            onPreview={runPreview}
-            commitDisabled={commitDisabled}
-            primaryAction={primaryAction}
-            commitCount={commitEntries.length}
-            onCommit={commitImport}
-          />
+          <div className="ti-controls-scroll">
+            <ImportControls
+              source={source}
+              importPlugins={importPlugins}
+              activePlugin={activePlugin}
+              onSourceChange={changeSource}
+              sourceText={sourceText}
+              sourceTextIsFromFile={sourceFileName !== null}
+              onSourceTextChange={(text) => updateDraft({ sourceText: text, sourceFileName: null })}
+              onChooseFile={chooseFile}
+              options={options}
+              onOptionChange={updateOption}
+              placementMode={placementMode}
+              onPlacementModeChange={(mode) => updateDraft({ placementMode: mode })}
+              placementCategory={placementCategory}
+              onPlacementCategoryChange={(category) => updateDraft({ placementCategory: category })}
+              placementNoteId={placementNoteId}
+              onPlacementNoteIdChange={(noteId) => updateDraft({ placementNoteId: noteId })}
+              categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
+              notes={notes}
+              sourceChoice={sourceChoice}
+              onSourceChoiceChange={changeSourceChoice}
+              keepAsReference={keepAsReference}
+              onKeepAsReferenceChange={(keep) => updateDraft({ keepAsReference: keep })}
+              busy={busy}
+              commitCount={commitEntries.length}
+            />
+          </div>
+          {!actionsBelowForm && importActions}
         </section>
 
-        <section className="ti-panel ti-preview-pane">
+        <section className="ti-panel ti-preview-pane" ref={previewPaneRef} aria-label="Import preview">
           {preview ? (
             <>
               <ImportPreviewHeader
                 preview={preview}
-                readyCount={commitEntries.length}
+                summary={importPreviewSummary({
+                  readyCount: commitEntries.length,
+                  detectedSectionCount: preview.categories.length,
+                  possibleRepeatCount: items.filter((item) => duplicateCheck.matchesFor(item).length > 0).length,
+                  destination: draft,
+                  previousNoteTitle: placementNoteId ? notes.find((note) => note.id === placementNoteId)?.title || 'Untitled' : null,
+                })}
                 commitLockReason={commitLockReason}
                 previewIsStale={previewIsStale}
                 staleNoticeOwnsPrimaryAction={primaryAction === 'stale_notice'}
@@ -477,6 +502,8 @@ export function TextImportView() {
           )}
         </section>
       </div>
+      </div>
+      {actionsBelowForm && importActions}
     </div>
   );
 }

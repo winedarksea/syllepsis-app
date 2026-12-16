@@ -4,6 +4,9 @@
   --gv-panel-inline-size: 320px;
   /* Phones: the panel takes at most this share of the height, so the map stays usable. */
   --gv-panel-phone-max-block-size: 42%;
+  /* With something selected the list is what is read, and the map only shows where it sits. */
+  --gv-panel-phone-selection-max-block-size: 60%;
+  --gv-member-excerpt-lines: 2;
   --gv-panel-back-line-block-size: calc(var(--btn-height-sm) + 2 * var(--sp-1));
 }
 
@@ -59,6 +62,38 @@
   justify-content: space-between;
   gap: var(--sp-2);
   inline-size: 100%;
+}
+
+.gv-panel-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  min-inline-size: 0;
+}
+
+.gv-line-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.gv-line-key > span,
+.gv-member-collected {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.gv-member-collected {
+  color: var(--color-accent);
+}
+
+.gv-member-row:not(.is-selected) {
+  --collected-excerpt-lines: var(--gv-member-excerpt-lines);
 }
 
 .gv-panel-back-line {
@@ -172,5 +207,9 @@
     max-block-size: var(--gv-panel-phone-max-block-size);
     border-left: none;
     border-top: var(--stroke-hairline) solid var(--color-divider);
+  }
+
+  .gv-cluster-panel--selection {
+    max-block-size: var(--gv-panel-phone-selection-max-block-size);
   }
 }

@@ -1,0 +1,264 @@
+/* Details (MetaPanel, MetaPrivacySection, LockModeControl): one ruled row per section, its value at
+   the row's end, and full-row controls inside. Rows carry no idle fill. */
+
+.meta-panel {
+  margin-top: var(--sp-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+/* Right under the property rows, whose last rule already separates them. */
+.note-property-strip--rows ~ .meta-panel {
+  margin-top: 0;
+  border-top: none;
+}
+
+.meta-panel-toggle {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.meta-panel-toggle:hover { color: var(--color-text); }
+
+.meta-panel-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.meta-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: var(--stroke-hairline) solid var(--color-divider);
+}
+
+.dp-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: start;
+}
+
+.dp-section-label {
+  flex: none;
+  font-weight: 600;
+}
+
+.dp-section-value {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-section-chevron {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+.dp-section-value + .dp-section-chevron { margin-inline-start: calc(-1 * var(--sp-2)); }
+.dp-section-chevron--open { transform: rotate(90deg); }
+
+/* Hover only where hover exists: on touch it would stick and read as a selected row. */
+@media (hover: hover) {
+  .dp-section-head:hover .dp-section-label,
+  .dp-section-head:hover .dp-section-chevron { color: var(--color-accent); }
+}
+
+.dp-section-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding-block: 0 var(--sp-3);
+}
+
+/* Independent states and named values, one per row. */
+.dp-rows > * + * {
+  border-top: var(--stroke-hairline) solid var(--color-divider);
+}
+
+/* What "Private" covers, set in from it. */
+.dp-rows > .dp-privacy-effect {
+  padding-inline-start: var(--sp-4);
+}
+
+.dp-value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-block-size: var(--touch-target-min);
+  padding-block: var(--sp-1);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.dp-value-row > .btn { flex: none; }
+
+.dp-value-row__text {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.dp-value-row__hint {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-tight);
+}
+
+/* A lock change that waits for its confirmation delay, and why a lock action failed. */
+.dp-lock-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-block-end: var(--sp-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.dp-lock-error {
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.dp-add-category {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: var(--touch-target-min);
+  color: var(--color-accent);
+}
+
+.dp-add-category__input { flex: 1 1 auto; }
+
+.dp-add-category__input .category-combobox-input {
+  min-block-size: var(--touch-target-min);
+  padding-inline: var(--sp-1);
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  outline: none;
+}
+
+.dp-add-category__input .category-combobox-input::placeholder {
+  color: var(--color-accent);
+  opacity: 1;
+}
+
+.dp-add-category:focus-within {
+  border-bottom: var(--stroke-hairline) solid var(--color-border-focus);
+}
+
+.meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  background: var(--color-tag-bg);
+  color: var(--color-tag-text);
+  border: 1px solid var(--color-tag-border);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--sp-1) 1px var(--sp-2);
+}
+.meta-chip-link {
+  color: inherit;
+  font: inherit;
+}
+.meta-chip-link:hover { color: var(--color-accent); }
+.meta-chip-x {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+.meta-chip-x:hover { color: var(--color-error); }
+
+
+.meta-input {
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--font-size-sm);
+}
+
+.meta-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-loose);
+}
+.meta-hint code {
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+}
+
+/* Native date inputs stay mounted so a touch can open the picker with one tap. */
+.meta-date {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.dp-date-label { font-size: var(--font-size-meta); }
+
+.dp-date-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.dp-date-row input[type='date'] {
+  flex: 1;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--touch-target-min);
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--font-size-sm);
+}
+
+.dp-date-clear { flex-shrink: 0; }
+.dp-date-clear:hover:not(:disabled) { color: var(--color-error); }
+
+.dp-task-dates-grid {
+  --dp-date-field-min-inline-size: 140px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--dp-date-field-min-inline-size), 1fr));
+  gap: var(--sp-3);
+}
+
+.dp-system-dates-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+.meta-date-readonly {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.meta-date-readonly span { font-variant-numeric: tabular-nums; }
