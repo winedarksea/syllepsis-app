@@ -70,6 +70,12 @@ describe('graph selection', () => {
     expect(clustersWithMembers(result).map((cluster) => cluster.label)).toEqual(['Trials', 'Methods']);
   });
 
+  it('counts the notes an opened cluster lists, not those core left outside it', () => {
+    const base = twoClusterGraphResult();
+    const result = { ...base, clusters: base.clusters.map((cluster) => ({ ...cluster, node_count: 90 })) };
+    expect(clustersWithMembers(result).map((cluster) => cluster.node_count)).toEqual([3, 2]);
+  });
+
   it('names an untitled note by its opening words', () => {
     expect(graphNodeTitle(graphTestNode('n', { title: '', body_first_line: 'Opening words' }))).toBe('Opening words');
   });

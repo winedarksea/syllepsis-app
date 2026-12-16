@@ -22,6 +22,11 @@ const WEAVE_LIMIT = 140;
 /** Dashes cost the WebView far more to draw than plain lines. Past this many similarity edges, only
  * those that explain the selection are dashed; the rest are faint enough to read as texture. */
 const DASHED_SEMANTIC_EDGE_LIMIT = 400;
+const LINK_EDGE_OPACITY = 0.72;
+const UNRELATED_LINK_EDGE_OPACITY = 0.16;
+/** Past this many links, lines that do not explain a selection fade in proportion to their number:
+ * at full strength a densely linked book's map is one solid patch that hides its notes. */
+const FULL_STRENGTH_LINK_EDGE_LIMIT = 150;
 
 interface GraphEdgesProps {
   semanticEdges: readonly GraphSemanticEdge[];
@@ -45,6 +50,11 @@ export const GraphEdges = memo(function GraphEdges({
     const opacity = SEMANTIC_EDGE_BASE_OPACITY + edge.similarity * SEMANTIC_EDGE_SIMILARITY_OPACITY;
     if (!somethingSelected) return opacity;
     return opacity * (explainsSelection(edge) ? SELECTED_SEMANTIC_EDGE_OPACITY_FACTOR : UNRELATED_SEMANTIC_EDGE_OPACITY_FACTOR);
+  };
+  const linkCrowdingFactor = Math.min(1, FULL_STRENGTH_LINK_EDGE_LIMIT / Math.max(1, linkEdges.length));
+  const linkOpacity = (edge: GraphLinkEdge) => {
+    if (!somethingSelected) return LINK_EDGE_OPACITY * linkCrowdingFactor;
+    return explainsSelection(edge) ? LINK_EDGE_OPACITY : UNRELATED_LINK_EDGE_OPACITY * linkCrowdingFactor;
   };
   const dashAllSemanticEdges = semanticEdges.length <= DASHED_SEMANTIC_EDGE_LIMIT;
   const showCasing = woven && priorEdges.length <= WEAVE_LIMIT;
@@ -97,7 +107,8 @@ export const GraphEdges = memo(function GraphEdges({
             <line
               key={`${edge.source}:${edge.target}`}
               x1={source.x} y1={source.y} x2={target.x} y2={target.y}
-              className={somethingSelected && !explainsSelection(edge) ? 'gv-link-edge gv-link-edge--dimmed' : 'gv-link-edge'}
+              className="gv-link-edge"
+              style={{ strokeOpacity: linkOpacity(edge) }}
             />
           );
         })}

@@ -93,18 +93,14 @@
    element with an opacity as its own layer, and thousands of them took over 20 s a frame on a
    low-end phone. */
 
-/* Written by the writer, so the strongest line on the map. */
+/* Written by the writer, so the strongest line on the map; its opacity is set per line in
+   graph/GraphEdges. */
 .gv-link-edge {
   stroke: var(--color-text);
   stroke-width: var(--stroke-graph);
   vector-effect: non-scaling-stroke;
   stroke-linecap: round;
-  stroke-opacity: 0.72;
   pointer-events: none;
-}
-
-.gv-link-edge--dimmed {
-  stroke-opacity: 0.16;
 }
 
 .gv-edge-casing {

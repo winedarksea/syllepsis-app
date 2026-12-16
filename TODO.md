@@ -609,7 +609,6 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - A note PIN-locked after a search keeps its title in a link copied from those results.
 - Collect is not offered in the graph's timeline mode. Two passages from one section give two identical links.
 - Split tools in the outline: headings nested in a list or quote are offered as split points and may leave a bare `- ` behind (read in `split_points.rs`, not run). Each outline heading adds a Tab stop.
-- Graph redraw speed with edge dimming is unmeasured on a large graph and on the A03s.
 
 **Device checks:** long-press text selection in Book View; copying passage links in WKWebView and the Android WebView; keyboard focus after Add my note; `crypto.subtle` for "Text changed"; Back and the checklist sheet on the A03s.
 
@@ -627,3 +626,5 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - The reviewer's proposed user tests (p12) have not been run.
 - While too few notes are embedded, the Graph re-runs the whole analysis every 3 seconds and redraws, even when nothing changed (`GraphView.tsx`). It could poll the embedded count instead.
 - A pan redraws every node and cluster outline each frame (`GraphCanvas.tsx`); only the edges are memoized.
+- Graph on the A03s with the 1,570-note stress book (about 15,000 similarity lines): a redraw takes 0.05–2 s while notes are being indexed (over 20 s before `stroke-opacity`). Drawing the similarity lines on a canvas, or fewer of them, would make it smooth.
+- After Back from a new linked note, the phone keyboard stays closed until you tap, though the caret is in place.

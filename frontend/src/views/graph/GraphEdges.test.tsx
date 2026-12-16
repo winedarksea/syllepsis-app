@@ -22,6 +22,10 @@ function opacities(selectedNodeId: string | null, memberIds: string[]) {
   return { semantic: lines.map((line) => Number(line.style.strokeOpacity)), priorDimmed: container.querySelector('.gv-prior-edge--dimmed') !== null };
 }
 
+const linkOpacities = (container: HTMLElement) => (
+  [...container.querySelectorAll<SVGLineElement>('.gv-link-edge')].map((line) => Number(line.style.strokeOpacity))
+);
+
 describe('GraphEdges', () => {
   it('draws every edge alike with nothing selected', () => {
     const { semantic, priorDimmed } = opacities(null, []);
@@ -51,8 +55,28 @@ describe('GraphEdges', () => {
         />
       </svg>,
     );
-    expect([...container.querySelectorAll('.gv-link-edge')].map((line) => line.classList.contains('gv-link-edge--dimmed'))).toEqual([false, true]);
+    const [touching, elsewhere] = linkOpacities(container);
+    expect(touching).toBeGreaterThan(elsewhere);
     expect(container.querySelectorAll('.gv-semantic-edge--dashed')).toHaveLength(SEMANTIC.length);
+  });
+
+  it('fades the links of a densely linked book, except those that explain the selection', () => {
+    const points = new Map(Array.from({ length: 1000 }, (_, index) => [`n${index}`, { x: index, y: index }]));
+    const manyLinks = Array.from({ length: 999 }, (_, index) => ({ source: `n${index}`, target: `n${index + 1}` }));
+    const firstLinkOpacity = (linkEdges: typeof manyLinks, selectedNodeId: string | null) => {
+      const { container } = render(
+        <svg>
+          <GraphEdges
+            semanticEdges={[]} priorEdges={[]} linkEdges={linkEdges} pointsById={points} woven={false}
+            selectedNodeId={selectedNodeId} selectedClusterMemberIds={NO_MEMBERS}
+          />
+        </svg>,
+      );
+      return linkOpacities(container)[0];
+    };
+    const fullStrength = firstLinkOpacity(manyLinks.slice(0, 1), null);
+    expect(firstLinkOpacity(manyLinks, null)).toBeLessThan(fullStrength / 2);
+    expect(firstLinkOpacity(manyLinks, 'n0')).toBe(fullStrength);
   });
 
   it('follows a changed selection and theme, with casing only under undimmed woven lines', () => {
