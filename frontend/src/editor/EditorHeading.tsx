@@ -170,7 +170,8 @@ export function EditorHeading({
               {activityLabel(activity.kind)} {formatRelativeTime(activity.happened_at)}
             </span>
           )}
-          {!newNoteCategoryLine && note.categories.map((category) => (
+          {/* Open Details has the same categories, editable, right below. */}
+          {!newNoteCategoryLine && !detailsOpen && note.categories.map((category) => (
             <button
               key={category}
               className="editor-category-chip"

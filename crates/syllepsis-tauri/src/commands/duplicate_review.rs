@@ -7,9 +7,10 @@ use tauri::{AppHandle, State};
 use syllepsis_core::app::dto::NoteDto;
 use syllepsis_core::app::duplicate_review::{self as app, DuplicateReviewPair};
 use syllepsis_core::id::NoteId;
+use syllepsis_core::search::wording_difference::{compare_wording, WordingComparison};
 use syllepsis_core::storage::NoteStore;
 
-use crate::book_lock::{lock_book, with_book, OffLockQueryError};
+use crate::book_lock::{lock_book, with_book, with_book_on_worker, OffLockQueryError};
 use crate::commands::search::embedding_diagnostics_off_lock;
 use crate::state::{AppState, CacheScope};
 
@@ -46,6 +47,29 @@ pub(crate) fn duplicate_review_queue_off_lock(
         .map_err(OffLockQueryError::failed)?;
     app::duplicate_review_queue(book, &positions, diagnostics.duplicates)
         .map_err(OffLockQueryError::failed)
+}
+
+/// Where the words of two notes differ, for a side-by-side comparison. `None` when either is
+/// PIN-locked: its stored text is ciphertext, and a comparison would quote what the lock hides.
+#[tauri::command]
+pub async fn compare_note_wording(
+    app_handle: AppHandle,
+    first_id: String,
+    second_id: String,
+) -> Result<Option<WordingComparison>, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
+        let read = |id: &str| {
+            NoteId::parse(id)
+                .and_then(|id| book.store.read_note(&id))
+                .map_err(|error| error.to_string())
+        };
+        let (first, second) = (read(&first_id)?, read(&second_id)?);
+        if first.is_pin_locked() || second.is_pin_locked() {
+            return Ok(None);
+        }
+        Ok(Some(compare_wording(&first.body, &second.body)))
+    })
+    .await
 }
 
 /// Keep the pair out of the queue until either note's text changes (a synced dismissal file).

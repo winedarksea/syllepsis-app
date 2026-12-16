@@ -1,5 +1,5 @@
-// Why a note sits with the others in its group, in words: shared categories, the group member
-// closest in meaning, and book-order neighbours inside the group. A cluster on its own only says
+// Why a note sits with the others in its group, in words: links between them, shared categories, the
+// group member closest in meaning, and book-order neighbours inside the group. A cluster on its own only says
 // "these are near each other"; the reasons let a writer judge whether the grouping is real before
 // naming it. Built from the analysis result only, so it costs no backend call.
 
@@ -54,11 +54,16 @@ function sharedCategoryReason(
   return `Shares ${shared.map(({ category }) => `#${category}`).join(', ')} with ${othersText}`;
 }
 
+/** Linked notes named per note; the rest are counted. */
+const NAMED_LINK_LIMIT = 1;
+
 /** Everything about one group that each member's reasons read, built once per group so a large
  * cluster costs one pass over the edges rather than one per member. */
 interface GroupRelationIndex {
   membersById: Map<string, GraphAnalysisNode>;
   categoryCounts: Map<string, number>;
+  /** The other members each one links to or is linked from. */
+  linkedIdsById: Map<string, string[]>;
   /** Strongest similarity to another member, per member. */
   closestNeighbourById: Map<string, { neighbourId: string; similarity: number }>;
   /** Book order inside the group: who each member follows, and who follows it. */
@@ -82,6 +87,15 @@ function indexGroupRelations(
     offerNeighbour(edge.source, edge.target, edge.similarity);
     offerNeighbour(edge.target, edge.source, edge.similarity);
   }
+  const linkedIdsById = new Map<string, string[]>();
+  const offerLink = (memberId: string, linkedId: string) => {
+    linkedIdsById.set(memberId, [...(linkedIdsById.get(memberId) ?? []), linkedId]);
+  };
+  for (const edge of result.link_edges) {
+    if (!membersById.has(edge.source) || !membersById.has(edge.target)) continue;
+    offerLink(edge.source, edge.target);
+    offerLink(edge.target, edge.source);
+  }
   const priorById = new Map<string, string>();
   const followerById = new Map<string, string>();
   // A prior edge points from the follower (source) to the note it comes after (target).
@@ -90,11 +104,19 @@ function indexGroupRelations(
     if (!priorById.has(edge.source)) priorById.set(edge.source, edge.target);
     if (!followerById.has(edge.target)) followerById.set(edge.target, edge.source);
   }
-  return { membersById, categoryCounts: categoryCountsAmong(group, hiddenCategoryNames), closestNeighbourById, priorById, followerById };
+  return { membersById, categoryCounts: categoryCountsAmong(group, hiddenCategoryNames), linkedIdsById, closestNeighbourById, priorById, followerById };
 }
 
 function memberTitle(index: GroupRelationIndex, nodeId: string): string {
   return graphNodeTitle(index.membersById.get(nodeId)!);
+}
+
+function linkedReason(node: GraphAnalysisNode, index: GroupRelationIndex): string | null {
+  const linkedIds = index.linkedIdsById.get(node.id);
+  if (!linkedIds) return null;
+  const named = linkedIds.slice(0, NAMED_LINK_LIMIT).map((id) => `“${memberTitle(index, id)}”`).join(', ');
+  const unnamedCount = linkedIds.length - NAMED_LINK_LIMIT;
+  return unnamedCount > 0 ? `Linked with ${named} and ${unnamedCount} more` : `Linked with ${named}`;
 }
 
 function closestInMeaningReason(node: GraphAnalysisNode, index: GroupRelationIndex): string | null {
@@ -111,6 +133,7 @@ function bookOrderReason(node: GraphAnalysisNode, index: GroupRelationIndex): st
 
 function relationsFromIndex(node: GraphAnalysisNode, index: GroupRelationIndex, mode: GraphMode): GraphMemberRelations {
   const reasons = [
+    linkedReason(node, index),
     sharedCategoryReason(node, index.categoryCounts),
     closestInMeaningReason(node, index),
     bookOrderReason(node, index),

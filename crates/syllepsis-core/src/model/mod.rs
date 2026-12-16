@@ -26,7 +26,8 @@ pub use encryption::{EncryptionMeta, ALGORITHM_XCHACHA20POLY1305, ENCRYPTION_MET
 pub use metadata::{
     Authorship, DateMetadata, FlexDate, ForkInfo, ImportBatchOrigin, Kanban, Lifecycle, LockMode,
     Metadata, NoteOrigin, NoteStatus, NoteVisibility, PackMembership, SourceOrigin,
-    TaskContinuationRecord, TaskHandoff, TaskHandoffRecord, SOURCE_KIND_PDF, SOURCE_KIND_TEXT,
+    TaskContinuationRecord, TaskHandoff, TaskHandoffRecord, TaskHistoryEvent, TaskHistoryEventKind,
+    SOURCE_KIND_PDF, SOURCE_KIND_TEXT,
 };
 pub use note::{AssetMetadata, Note, SummaryWarning};
 pub use object_type::ObjectType;

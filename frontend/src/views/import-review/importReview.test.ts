@@ -6,8 +6,8 @@ import { previewItem } from '../text-import/textImportTestFixtures';
 import {
   importBatchShown, importBatchToResume, importReviewAttentionParts, importReviewProgressText,
 } from './importReviewProgress';
-import { importReviewGroupHeadings, orderNotesByImportReviewGroup } from './noteboxImportGroups';
-import { importBatchSummary, importedNote } from './importReviewTestFixtures';
+import { importReviewGroupHeadings, orderNotesByImportReviewGroup, withEachRepeatPairOnce } from './noteboxImportGroups';
+import { importBatchSummary, importedNote, possibleRepeat } from './importReviewTestFixtures';
 
 const BATCH_ID = '01jf3k6w0000000000000000aa';
 const identityLabel = (name: string) => name;
@@ -15,7 +15,7 @@ const identityLabel = (name: string) => name;
 describe('import review progress', () => {
   it('reads "n of m sorted" and names only the parts that need attention', () => {
     const batch = importBatchSummary({
-      id: BATCH_ID, total_count: 23, reviewed_count: 8, uncategorized_count: 3, possible_repeat_note_ids: ['a'],
+      id: BATCH_ID, total_count: 23, reviewed_count: 8, uncategorized_count: 3, possible_repeats: [possibleRepeat('a')],
     });
     expect(importReviewProgressText(batch)).toBe('8 of 23 sorted');
     expect(importReviewAttentionParts(batch)).toEqual(['3 uncategorized', '1 possible repeat']);
@@ -40,11 +40,18 @@ describe('This import groups', () => {
     importedNote(BATCH_ID, { id: 'repeat', title: 'Repeat', categories: ['trials'] }),
     importedNote(BATCH_ID, { id: 'method', title: 'Method', categories: ['method'] }),
   ];
-  const repeats = new Set(['repeat']);
+  const repeats = new Map([['repeat', possibleRepeat('repeat')]]);
 
   it('orders possible repeats, then categories by name, then Uncategorized, keeping the sort within a group', () => {
     const ordered = orderNotesByImportReviewGroup(notes, repeats, identityLabel);
     expect(ordered.map((note) => note.id)).toEqual(['repeat', 'method', 'trial', 'loose']);
+  });
+
+  it('lists two notes that repeat each other once, and both when one half is filtered out', () => {
+    const pair = new Map([['repeat', possibleRepeat('repeat', { match_note_id: 'trial', match_is_same_pair: true })]]);
+    const ids = (listed: typeof notes) => withEachRepeatPairOnce(listed, pair).map((note) => note.id);
+    expect(ids(notes)).toEqual(['loose', 'repeat', 'method']);
+    expect(ids(notes.filter((note) => note.id !== 'repeat'))).toEqual(['loose', 'trial', 'method']);
   });
 
   it('heads each group once, over its first note, with the whole group count', () => {

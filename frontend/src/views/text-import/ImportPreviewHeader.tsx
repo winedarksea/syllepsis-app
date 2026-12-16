@@ -6,8 +6,8 @@ import { frontmatterSummary } from './textImportDefaults';
 
 interface ImportPreviewHeaderProps {
   preview: TextImportPreview;
-  /** Notes the next Import would send. */
-  readyCount: number;
+  /** What the next Import would do (importPreviewSummary). */
+  summary: string;
   commitLockReason: string | null;
   previewIsStale: boolean;
   staleNoticeOwnsPrimaryAction: boolean;
@@ -18,7 +18,7 @@ interface ImportPreviewHeaderProps {
 
 /** Counts, file-level frontmatter, and the lock and staleness notices above the scrolling list. */
 export function ImportPreviewHeader({
-  preview, readyCount, commitLockReason, previewIsStale, staleNoticeOwnsPrimaryAction, busy,
+  preview, summary, commitLockReason, previewIsStale, staleNoticeOwnsPrimaryAction, busy,
   onRefreshStalePreview, onKeepStalePreview,
 }: ImportPreviewHeaderProps) {
   const frontmatter = frontmatterSummary(preview.frontmatter);
@@ -27,10 +27,7 @@ export function ImportPreviewHeader({
       <div className="ti-preview-header">
         <div>
           <h3>Preview</h3>
-          <p>
-            {readyCount} note{readyCount === 1 ? '' : 's'} ready.{' '}
-            {preview.categories.length} detected section{preview.categories.length === 1 ? '' : 's'}.
-          </p>
+          <p>{summary}</p>
           {frontmatter && (
             <>
               <p className="ti-frontmatter-summary">Frontmatter: {frontmatter}</p>

@@ -123,9 +123,8 @@ export default {
     });
 
     await step('make-3x3', async () => {
-      const deleteLastRow = page.getByRole('button', { name: 'Delete last row' }).first();
       for (let rowCount = NEW_TABLE_ROW_COUNT; rowCount > TARGET_ROW_COUNT; rowCount--) {
-        await deleteLastRow.click();
+        await context.chooseFromTableMenu('Table', /^Delete last row/);
         await settle();
       }
       check('grid: 3×3', await page.locator(CELL_SELECTOR).count() === TARGET_ROW_COUNT * TARGET_COLUMN_COUNT);
@@ -177,7 +176,7 @@ export default {
         focusedCellClearOfHeader >= -STICKY_TOLERANCE_PIXELS, `${focusedCellClearOfHeader.toFixed(1)} px below the header`);
       const contextLine = page.locator(CONTEXT_LINE_SELECTOR);
       if (!isPhone) {
-        check('wide layout: tools stay, no context line', await contextLine.count() === 0);
+        check('wide layout: the same line of tools names the cell', await contextLine.isVisible());
         return;
       }
       // Six columns fit a desktop grid; only a phone's grid pans sideways.
@@ -191,8 +190,7 @@ export default {
         Math.abs(headerStillVisible.headerTopOffset) <= STICKY_TOLERANCE_PIXELS, `${headerStillVisible.headerTopOffset.toFixed(1)} px`);
       await shot('40-context-line');
 
-      await page.getByRole('button', { name: 'Table tools' }).click();
-      await page.getByRole('button', { name: 'Pin first column' }).click();
+      await context.chooseFromTableMenu('Table', 'Pin first column');
       await settle();
       const pinned = await scrollGridAndMeasure(page, { left: 'end' });
       check('pin first column: row labels stay at the left edge',

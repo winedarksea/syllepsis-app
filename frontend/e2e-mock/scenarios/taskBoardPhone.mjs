@@ -62,7 +62,8 @@ export default {
     await seedToDoColumn(page, TO_DO_COLUMN_CARD_COUNT);
 
     const toDo = context.taskBoardColumn('To-Do');
-    const bottomCard = toDo.locator('.task-card').last();
+    // The last of the ready work; what needs an answer or was put off is grouped below it.
+    const bottomCard = toDo.locator('.task-card-list').first().locator('.task-card').last();
 
     await step('board-14-cards', async () => {
       await context.navigate('Tasks');

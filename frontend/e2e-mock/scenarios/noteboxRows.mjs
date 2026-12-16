@@ -37,19 +37,19 @@ export default {
         const box = fact.getBoundingClientRect();
         return fact.scrollWidth > fact.clientWidth + 1 || box.right > line.right + 1 || box.bottom > line.bottom + 1;
       }).map((fact) => fact.textContent));
-    /** Dates drawn partly: outside their line sideways, or only partly above its lower edge. */
-    const halfShownDates = () => page.evaluate(() => [...document.querySelectorAll('.list-row__facts .list-row__date')].filter((date) => {
-      const text = [...date.children].find((child) => getComputedStyle(child).display !== 'none').getBoundingClientRect();
-      const line = date.closest('.list-row__meta-line').getBoundingClientRect();
-      const isDropped = text.top >= line.bottom - 2;
-      return !isDropped && (text.bottom > line.bottom + 2 || text.right > line.right + 1 || text.left < line.left);
+    /** Dates that left the end of the title line: wrapped below it, or past the row's edge. */
+    const misplacedDates = () => page.evaluate(() => [...document.querySelectorAll('.list-row__heading-date')].filter((date) => {
+      const heading = date.closest('.list-row__heading').getBoundingClientRect();
+      const title = date.closest('.list-row__heading').querySelector('.list-row__title').getBoundingClientRect();
+      const box = date.getBoundingClientRect();
+      return Math.abs(box.right - heading.right) > 1 || box.top >= title.bottom || box.left < title.right - 1;
     }).map((date) => date.textContent));
     const checkLayout = async (label) => {
       check(`${label}: no sideways scroll`, await noSidewaysScroll());
       const cut = await cutFacts();
       check(`${label}: no fact is cut`, cut.length === 0, cut.join(' | '));
-      const half = await halfShownDates();
-      check(`${label}: dates are whole or absent`, half.length === 0, half.join(' | '));
+      const misplaced = await misplacedDates();
+      check(`${label}: dates end the title line`, misplaced.length === 0, misplaced.join(' | '));
     };
 
     await step('prepare-notes', async () => {
@@ -83,6 +83,7 @@ export default {
       const lockedText = await rowTitled(LOCKED_NOTE_TITLE).innerText();
       check('recent: a locked checklist reveals nothing', !/SECRET|Next|of 2/.test(lockedText), lockedText);
       check('recent: reference-only reads Outside manuscript', (await rowTitled('Check speaker bracket torque').innerText()).includes('Outside manuscript'));
+      check('recent: the default standing goes unsaid', !(await page.locator('.uq-list').innerText()).includes('Not in book'));
       check('recent: no placement suggestion or action', await page.locator('.notebox-row__suggestion, .notebox-row__actions').count() === 0);
       await checkLayout('recent');
       await shot('recent');

@@ -17,7 +17,7 @@ import { importBatchShown, importBatchToResume } from './import-review/importRev
 import {
   readNoteboxImportBatchPreference, writeNoteboxImportBatchPreference,
 } from './import-review/noteboxImportBatchPreference';
-import { orderNotesByImportReviewGroup } from './import-review/noteboxImportGroups';
+import { orderNotesByImportReviewGroup, withEachRepeatPairOnce, type PossibleRepeatsByNoteId } from './import-review/noteboxImportGroups';
 import { useCategoryLabel } from './import-review/useCategoryLabel';
 import { useImportBatchSummaries } from './import-review/useImportBatchSummaries';
 import { noteAwaitsPlacement } from './noteboxNoteState';
@@ -30,6 +30,7 @@ import {
 } from './notebox/noteboxCategoryFocus';
 import { noteMatchesNoteboxProvenance } from './notebox/noteboxProvenanceFilter';
 import { useNoteboxSourceFilterRequest } from './notebox/noteboxSourceFilterRequest';
+import { useNoteboxOftenOpened } from './useNoteboxOftenOpened';
 import { useNoteboxOrphanSummary } from './useNoteboxOrphanSummary';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
@@ -106,7 +107,6 @@ function emptyReasonFor(
   return EMPTY_SCOPE_REASONS[scope];
 }
 
-const NO_POSSIBLE_REPEATS: ReadonlySet<string> = new Set();
 
 export function useNoteboxList() {
   const setUnsortedCount = useStore((state) => state.setUnsortedCount);
@@ -144,7 +144,7 @@ export function useNoteboxList() {
   const [filtersSheetOpen, setFiltersSheetOpen] = useState(false);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
   useNoteboxSourceFilterRequest(setFilters, setScopeState);
-  const { includeArchived, includePrivate, classification, provenance, fromSource, orphansOnly } = filters;
+  const { includeArchived, includePrivate, classification, provenance, fromSource, orphansOnly, oftenOpenedOnly } = filters;
 
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
@@ -234,8 +234,8 @@ export function useNoteboxList() {
     () => unresolvedQuestionCountForImport(openQuestions, notes, importNamedInReviewLineId),
     [openQuestions, notes, importNamedInReviewLineId],
   );
-  const possibleRepeatNoteIds = useMemo<ReadonlySet<string>>(
-    () => (shownImportBatch ? new Set(shownImportBatch.possible_repeat_note_ids) : NO_POSSIBLE_REPEATS),
+  const possibleRepeats = useMemo<PossibleRepeatsByNoteId>(
+    () => new Map(shownImportBatch?.possible_repeats.map((repeat) => [repeat.note_id, repeat])),
     [shownImportBatch],
   );
   const categoryLabel = useCategoryLabel();
@@ -244,6 +244,11 @@ export function useNoteboxList() {
   const orphanNoteIds = useMemo<ReadonlySet<string>>(
     () => new Set(orphanState.summary?.note_ids ?? []),
     [orphanState.summary],
+  );
+  const oftenOpenedState = useNoteboxOftenOpened(notes, filtersSheetOpen || oftenOpenedOnly);
+  const oftenOpenedNoteIds = useMemo<ReadonlySet<string>>(
+    () => new Set(oftenOpenedState.summary?.note_ids ?? []),
+    [oftenOpenedState.summary],
   );
   const scopedNotes = useMemo(
     () => notesInScope(notes, scope, shownImportBatchId, keptVisibleNoteIds),
@@ -262,18 +267,23 @@ export function useNoteboxList() {
       && noteMatchesCategoryFocus(note, focusedCategory)
       && noteMatchesNoteboxProvenance(note, { provenance, fromSource })
       && (!orphansOnly || orphanNoteIds.has(note.id))
+      && (!oftenOpenedOnly || oftenOpenedNoteIds.has(note.id))
     ));
     const sorted = [...filtered].sort(compareNotesBy(sortOrder));
     return scope === 'this_import'
-      ? orderNotesByImportReviewGroup(sorted, possibleRepeatNoteIds, categoryLabel)
+      ? orderNotesByImportReviewGroup(withEachRepeatPairOnce(sorted, possibleRepeats), possibleRepeats, categoryLabel)
       : sorted;
   }, [
-    scopedNotes, classification, focusedCategory, provenance, fromSource, orphansOnly, orphanNoteIds, sortOrder,
-    keptVisibleNoteIds, scope, possibleRepeatNoteIds, categoryLabel,
+    scopedNotes, classification, focusedCategory, provenance, fromSource, orphansOnly, orphanNoteIds,
+    oftenOpenedOnly, oftenOpenedNoteIds, sortOrder,
+    keptVisibleNoteIds, scope, possibleRepeats, categoryLabel,
   ]);
-  // The orphan filter waits for its count: without it no note can match, which would read as "none".
-  const orphanCountWaiting = orphansOnly && orphanState.summary === null && orphanState.error === null;
-  const orphanFilterError = orphansOnly ? orphanState.error : null;
+  // A filter whose ids come from core waits for them: without them no note can match, which would
+  // read as "none".
+  const filterIdsWaiting = (orphansOnly && orphanState.summary === null && orphanState.error === null)
+    || (oftenOpenedOnly && oftenOpenedState.summary === null && oftenOpenedState.error === null);
+  const filterIdsError = (orphansOnly ? orphanState.error : null)
+    ?? (oftenOpenedOnly ? oftenOpenedState.error : null);
   // This import waits for the batch list before it can say there are no imports.
   const importScopeWaiting = scope === 'this_import' && !importBatchSummaries.loaded;
   // A failed batch read with no batch to show is an error, not "No imports to review": saying the
@@ -328,8 +338,8 @@ export function useNoteboxList() {
   const reloadKeepingRows = useCallback(() => refresh({ keepShownItems: true }), [refresh]);
 
   return {
-    loading: loading || importScopeWaiting || orphanCountWaiting,
-    error: error ?? importScopeError ?? orphanFilterError,
+    loading: loading || importScopeWaiting || filterIdsWaiting,
+    error: error ?? importScopeError ?? filterIdsError,
     scope,
     setScope,
     /** Names the current scope, filters and sort; changes when any of them does. */
@@ -343,6 +353,8 @@ export function useNoteboxList() {
     setSortOrder,
     /** Orphans among the current scope's notes, the Filters option's count (null until read). */
     orphanCountInScope,
+    /** The "often opened" rule core applied, for the Filters option's label (null until read). */
+    oftenOpenedRule: oftenOpenedState.summary,
     /** Whether the Filters sheet is open (it reads the orphan count only while open). */
     filtersSheetOpen,
     setFiltersSheetOpen,
@@ -361,7 +373,7 @@ export function useNoteboxList() {
     importReview: {
       batches: importBatchSummaries.batches,
       shownBatch: shownImportBatch,
-      possibleRepeatNoteIds,
+      possibleRepeats,
       unresolvedQuestionCount,
       categoryLabel,
       chooseBatch: chooseImportBatch,

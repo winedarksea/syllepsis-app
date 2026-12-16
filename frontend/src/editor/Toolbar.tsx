@@ -19,13 +19,15 @@ import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
 import { useBackLayer } from '../lib/backLayers';
 import { $insertEmptyPipeTable } from './insertPipeTable';
-import { OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
+import type { OverflowMenuItem } from '../components/OverflowMenu';
+import { $insertChecklistItem } from './insertChecklistItem';
+import { NEW_LINKED_NOTE_COMMAND, OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
 import { APP_SHORTCUTS, formatShortcutKeys } from '../lib/appShortcuts';
 import { listenForOutsidePress } from '../lib/outsidePress';
 import './Toolbar.css';
 
 // Same keys as Search: with the caret in the body, ⌘K opens this lookup instead (NoteLinkWritingPlugin).
-const NOTE_LINK_ACTION_LABEL = `Link to a note (${formatShortcutKeys(APP_SHORTCUTS.openSearch)})`;
+const NOTE_LINK_ACTION_LABEL = `Link to existing note (${formatShortcutKeys(APP_SHORTCUTS.openSearch)})`;
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
 const SYNTAX_SNIPPETS: { label: string; description: string; text: string }[] = [
   { label: 'Cloze', description: 'Cloze deletion for flashcards', text: '||text||' },
@@ -135,10 +137,15 @@ function MenuButton({ label, icon, children, onOpen }: {
   );
 }
 
-export function Toolbar({ compact = false, compactHost }: {
+export function Toolbar({ compact = false, compactHost, newLinkedNoteDisabledReason = null, extractSelection }: {
   compact?: boolean;
   compactHost?: HTMLElement | null;
+  /** Why a linked note cannot be started here, or null when it can. */
+  newLinkedNoteDisabledReason?: string | null;
+  /** The note's Extract selection action (useNoteStructureActions). */
+  extractSelection?: OverflowMenuItem;
 }) {
+  const [textIsSelected, setTextIsSelected] = useState(false);
   const [editor] = useLexicalComposerContext();
   const latestWritingSelection = useRef<RangeSelection | null>(null);
 
@@ -148,6 +155,11 @@ export function Toolbar({ compact = false, compactHost }: {
     const selectedRange = editor.getEditorState().read(() => $getSelection());
     if ($isRangeSelection(selectedRange)) latestWritingSelection.current = selectedRange.clone();
   }, [editor]);
+  const prepareInsertMenu = useCallback(() => {
+    rememberSelection();
+    const savedRange = latestWritingSelection.current;
+    setTextIsSelected(savedRange !== null && !savedRange.isCollapsed());
+  }, [rememberSelection]);
   // Lexical can clear its committed selection by the time a keyboard user reaches the toolbar.
   useEffect(() => editor.registerUpdateListener(rememberSelection), [editor, rememberSelection]);
 
@@ -233,10 +245,13 @@ export function Toolbar({ compact = false, compactHost }: {
     rememberSelection();
     event.preventDefault();
   };
-  const action = (label: string, icon: string, callback: () => void, visibleLabel?: string, asynchronous = false) => (
+  const action = (
+    label: string, icon: string, callback: () => void, visibleLabel?: string, asynchronous = false, disabledReason: string | null = null,
+  ) => (
     <button
       type="button"
-      title={label}
+      title={disabledReason ?? label}
+      disabled={disabledReason !== null}
       aria-label={label}
       data-toolbar-action={icon}
       onMouseDown={keepSelection}
@@ -262,10 +277,24 @@ export function Toolbar({ compact = false, compactHost }: {
     {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined), 'Remove list')}
   </>;
   const openNoteLookup = () => { editor.dispatchCommand(OPEN_NOTE_LOOKUP_COMMAND, undefined); };
+  const startLinkedNote = () => { editor.dispatchCommand(NEW_LINKED_NOTE_COMMAND, undefined); };
+  const newLinkedNoteAction = (visibleLabel?: string) => action(
+    'New linked note', 'add_link', startLinkedNote, visibleLabel, false, newLinkedNoteDisabledReason,
+  );
+  // Asynchronous: it opens a dialog, which the body must not take the focus back from.
+  const extractSelectionAction = (visibleLabel?: string) => extractSelection && action(
+    'Extract selection', 'output', extractSelection.onSelect, visibleLabel, true,
+    extractSelection.disabled ? extractSelection.title ?? 'Not available for this note' : null,
+  );
   const insertOptions = <>
-    {action('Insert image', 'image', insertImage, 'Insert image', true)}
-    {action('Insert table', 'table', $insertEmptyPipeTable, 'Insert table')}
-    {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup, 'Link to a note')}
+    {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup, 'Link to existing note')}
+    {newLinkedNoteAction('New linked note')}
+    <p className="editor-toolbar-menu-hint">{newLinkedNoteDisabledReason ?? 'Start a separate thought and leave a link here.'}</p>
+    {textIsSelected && extractSelectionAction('Extract selection…')}
+    <span className="editor-format-divider" />
+    {action('Insert table', 'table', $insertEmptyPipeTable, 'Table')}
+    {action('Insert checklist', 'checklist', $insertChecklistItem, 'Checklist')}
+    {action('Insert image', 'image', insertImage, 'Image', true)}
     <span className="editor-format-divider" />
     {SYNTAX_SNIPPETS.map((snippet) => (
       <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
@@ -282,7 +311,7 @@ export function Toolbar({ compact = false, compactHost }: {
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
         {action('Bullet list', 'format_list_bulleted', () => formatSelectedLinesAsList(false))}
         <MenuButton label="Format" icon="format_size" onOpen={rememberSelection}>{formatOptions}</MenuButton>
-        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection}>{insertOptions}</MenuButton>
+        <MenuButton label="Insert" icon="add_circle_outline" onOpen={prepareInsertMenu}>{insertOptions}</MenuButton>
       </> : <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
@@ -299,6 +328,8 @@ export function Toolbar({ compact = false, compactHost }: {
         {action('Insert image', 'image', insertImage, undefined, true)}
         {action('Insert table', 'table', $insertEmptyPipeTable)}
         {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup)}
+        {newLinkedNoteAction()}
+        {extractSelectionAction()}
         <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>

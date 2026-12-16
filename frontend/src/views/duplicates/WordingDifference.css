@@ -1,0 +1,11 @@
+/* Words one note has and the other has otherwise. A wash, a weight and an underline, so it stands out
+   from a matched passage (.dr-match) without color too. */
+.wording-difference {
+  padding-inline: 0.15em;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-tertiary) 24%, transparent);
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}

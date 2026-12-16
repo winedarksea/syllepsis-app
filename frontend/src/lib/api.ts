@@ -18,7 +18,7 @@ import type {
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
   PinLockStatus,
-  ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
+  ExportSpec, ExportPackResult, ExportPreview, ImportRecoveryCopy, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
   BookStats, SidebarSummary, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
   TextImportOptions, TextImportPreview, TextImportCommitRequest, TextImportReport,
@@ -30,7 +30,7 @@ import type {
   SearchApiOverview,
   ApiSearchHit,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
-  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome,
+  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome, UnfinishedFollowUp, WordingComparison,
   ImportBatchSummary,
   NoteChecklist, SavedChecklistItem, CreateOpenQuestionRequest, OpenQuestion,
 } from '../types';
@@ -165,6 +165,9 @@ export const api = {
     invoke<CompletionLog>('completion_log', { todayDate }),
   /** Create the follow-up to-do, then mark the task done. Resend the same request (same
    * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
+  /** The follow-up an interrupted finish saved without closing `originalId`, or null. Reads every note. */
+  findUnfinishedFollowUp: (originalId: string) =>
+    invoke<UnfinishedFollowUp | null>('find_unfinished_follow_up', { originalId }),
   finishTaskWithFollowUp: (request: FinishTaskWithFollowUpRequest) =>
     invoke<FinishTaskWithFollowUpOutcome>('finish_task_with_follow_up', { request }),
   /** A note's checklist items and the revision a tick must send back. Rejects for a PIN-locked note. */
@@ -244,6 +247,9 @@ export const api = {
   dismissDuplicatePair: (firstId: string, secondId: string) =>
     invoke<void>('dismiss_duplicate_pair', { firstId, secondId }),
   /** Appends "See also: [title](syllepsis://note/toId)" to `fromId` and returns the saved note. */
+  /** Where the words of two notes differ; null when either is PIN-locked. */
+  compareNoteWording: (firstId: string, secondId: string) =>
+    invoke<WordingComparison | null>('compare_note_wording', { firstId, secondId }),
   linkDuplicatePair: (fromId: string, toId: string) =>
     invoke<NoteDto>('link_duplicate_pair', { fromId, toId }),
   localAiStatus: () => invoke<LocalAiStatus>('local_ai_status'),
@@ -345,6 +351,7 @@ export const api = {
   // Knowledge packs (Phase 6)
   exportPack: (spec: ExportSpec, path: string) =>
     invoke<ExportPackResult>('export_pack', { spec, path }),
+  previewPackExport: (spec: ExportSpec) => invoke<ExportPreview>('preview_pack_export', { spec }),
   readPackManifest: (path: string) => invoke<PackManifest>('read_pack_manifest', { path }),
   previewPack: (path: string) => invoke<ImportPreview>('preview_pack', { path }),
   importPack: (path: string, options: ImportOptions) =>
@@ -357,6 +364,9 @@ export const api = {
     }),
 
   // Text import
+  saveImportRecoveryCopy: (sourceText: string) => invoke<string>('save_import_recovery_copy', { sourceText }),
+  readImportRecoveryCopy: () => invoke<ImportRecoveryCopy | null>('read_import_recovery_copy'),
+  deleteImportRecoveryCopy: () => invoke<void>('delete_import_recovery_copy'),
   readTextImportFile: (path: string) => invoke<string>('read_text_import_file', { path }),
   previewTextImport: (sourceText: string, options: TextImportOptions) =>
     invoke<TextImportPreview>('preview_text_import', { sourceText, options }),

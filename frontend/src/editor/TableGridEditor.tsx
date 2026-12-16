@@ -3,15 +3,14 @@
 // instead of replacing the table, so pasting a snippet into one cell can never wipe the rest of
 // the data. Every cell lookup is scoped to this grid's own container: a note can hold several
 // grids, and they all use the same `data-cell` coordinates. The header row is sticky and the first
-// column can be pinned, so a panned cell keeps its labels; on compact layouts (`controlsHost`) the
-// tools give way to a context line naming the focused cell's row and column.
+// column can be pinned, so a panned cell keeps its labels, and the toolbar (TableGridToolbar, in the
+// editor header on compact layouts) names the chosen cell's row and column.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parsePastedGrid, pasteGridIntoRows } from './tableCsv';
 import {
   canDeleteColumn,
-  canDeleteRow,
   canDeleteRowAt,
   columnCellsAt,
   deleteColumnAt,
@@ -25,7 +24,8 @@ import type { TableColumnChange } from './tableGridOperations';
 import { cellPositionOf, clampToGrid, navigationTarget } from './tableGridKeyboardNavigation';
 import type { CellPosition } from './tableGridKeyboardNavigation';
 import { useTableGridDeletionUndo } from './useTableGridDeletionUndo';
-import { TableCellContextBar } from './TableCellContextBar';
+import { TableGridToolbar, type DeletionPreview } from './TableGridToolbar';
+import type { OverflowMenuItem } from '../components/OverflowMenu';
 import { rememberedFirstColumnPin, rememberFirstColumnPin } from './tableFirstColumnPinMemory';
 import { scrollCellClearOfStickyEdges } from './tableCellScroll';
 import { ROW_LABEL_COLUMN_INDEX } from './tableCellContext';
@@ -33,12 +33,8 @@ import './TableGridEditor.css';
 
 type RowsTransform = (previousRows: string[][]) => string[][];
 
-/** The row or column a delete button would remove, highlighted while the button is hovered or
- *  focused so the user sees which cells go before pressing it. */
-interface DeletionPreview { axis: 'row' | 'column'; index: number }
-
 interface TableGridEditorProps {
-  /** Compact layouts portal the tools here, and swap them for the cell context line on focus. */
+  /** Compact layouts portal the toolbar here. */
   controlsHost?: HTMLElement | null;
   /** Remembers "Pin first column" for this key (a table note's id) for the session. */
   columnPinMemoryKey?: string;
@@ -51,6 +47,7 @@ interface TableGridEditorProps {
   /** `note`: a table note filling the editor. `inline`: a pipe table inside a note body, whose
    *  first row is its markdown header and so can't be deleted. */
   variant?: 'note' | 'inline';
+  extraTableMenuItems?: OverflowMenuItem[];
 }
 
 function cellIsInDeletionPreview(preview: DeletionPreview | null, rowIndex: number, columnIndex: number) {
@@ -59,20 +56,18 @@ function cellIsInDeletionPreview(preview: DeletionPreview | null, rowIndex: numb
 }
 
 export function TableGridEditor({
-  controlsHost, columnPinMemoryKey, rows, readOnly, updateRows, onPasteError, variant = 'note',
+  controlsHost, columnPinMemoryKey, rows, readOnly, updateRows, onPasteError, variant = 'note', extraTableMenuItems,
 }: TableGridEditorProps) {
   const columnCount = gridColumnCount(rows);
   const headerRowIsProtected = variant === 'inline';
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
-  // Kept after the cell blurs: clicking a row/column button moves focus off the cell.
+  // Kept after the cell blurs: the Row and Column menus take focus, and a peek at a related note
+  // must come back to the same cell. The toolbar names it and the grid marks it.
   const [focusedCell, setFocusedCell] = useState<CellPosition | null>(null);
   const [cellToFocusAfterRender, setCellToFocusAfterRender] = useState<CellPosition | null>(null);
   const activeCell = focusedCell && rows.length > 0 && columnCount > 0
     ? clampToGrid(focusedCell, rows.length, columnCount)
     : null;
-  // Unlike focusedCell, false once focus leaves the grid; drives the compact context line.
-  const [cellHasFocus, setCellHasFocus] = useState(false);
-  const [tableToolsRequested, setTableToolsRequested] = useState(false);
   const [firstColumnPinned, setFirstColumnPinned] = useState(() => rememberedFirstColumnPin(columnPinMemoryKey));
   const toggleFirstColumnPin = () => {
     rememberFirstColumnPin(columnPinMemoryKey, !firstColumnPinned);
@@ -80,9 +75,7 @@ export function TableGridEditor({
   };
 
   const handleCellFocus = (cellInput: HTMLInputElement, position: CellPosition) => {
-    if (focusedCell?.row !== position.row || focusedCell?.column !== position.column) setTableToolsRequested(false);
     setFocusedCell(position);
-    setCellHasFocus(true);
     const scrollBox = gridContainerRef.current;
     if (!scrollBox) return;
     scrollCellClearOfStickyEdges(scrollBox, cellInput, {
@@ -93,12 +86,6 @@ export function TableGridEditor({
         : null,
     });
   };
-  const handleCellBlur = (event: React.FocusEvent) => {
-    if (cellPositionOf(event.relatedTarget)) return;
-    setCellHasFocus(false);
-    setTableToolsRequested(false);
-  };
-
   const focusCell = useCallback((position: CellPosition) => {
     gridContainerRef.current
       ?.querySelector<HTMLInputElement>(`[data-cell="${position.row}-${position.column}"]`)
@@ -178,6 +165,7 @@ export function TableGridEditor({
     updateRows((previous) => deleteRowAt(previous, rowIndex, headerRowIsProtected));
     setDeletionPreview(null);
     offerUndoForDeletedRow(rowIndex, deletedCells);
+    if (activeCell) setCellToFocusAfterRender(activeCell);
   };
   const deleteColumn = (columnIndex: number) => {
     if (!canDeleteColumn(rows) || columnIndex < 0 || columnIndex >= columnCount) return;
@@ -185,142 +173,35 @@ export function TableGridEditor({
     updateRows((previous) => deleteColumnAt(previous, columnIndex), { kind: 'delete', columnIndex });
     setDeletionPreview(null);
     offerUndoForDeletedColumn(columnIndex, deletedCells);
+    if (activeCell) setCellToFocusAfterRender(activeCell);
   };
 
-  const insertRowBelowActiveCell = () => {
-    if (!activeCell) return;
-    updateRows((previous) => insertRowAt(previous, activeCell.row + 1));
-    setCellToFocusAfterRender({ row: activeCell.row + 1, column: activeCell.column });
+  // With a cell chosen, focus lands on the new cell beside it, ready to type; appending from the
+  // Table menu with none chosen leaves focus where it was.
+  const insertRow = (rowIndex: number) => {
+    updateRows((previous) => insertRowAt(previous, rowIndex));
+    if (activeCell) setCellToFocusAfterRender({ row: rowIndex, column: activeCell.column });
   };
-  const deleteActiveRow = () => {
-    if (!activeCell) return;
-    deleteRow(activeCell.row);
-    setCellToFocusAfterRender(activeCell);
-  };
-  const insertColumnRightOfActiveCell = () => {
-    if (!activeCell) return;
-    const columnIndex = activeCell.column + 1;
+  const insertColumn = (columnIndex: number) => {
     updateRows((previous) => insertColumnAt(previous, columnIndex), { kind: 'insert', columnIndex });
-    setCellToFocusAfterRender({ row: activeCell.row, column: columnIndex });
+    if (activeCell) setCellToFocusAfterRender({ row: activeCell.row, column: columnIndex });
   };
-  const deleteActiveColumn = () => {
-    if (!activeCell) return;
-    deleteColumn(activeCell.column);
-    setCellToFocusAfterRender(activeCell);
-  };
-  // Keeps focus (and a phone's keyboard) on the cell while an at-cell button is pressed.
-  const keepCellFocus = (event: React.MouseEvent) => event.preventDefault();
-  const atCellDisabled = readOnly || !activeCell;
-  const lastRowIndex = rows.length - 1;
-  const lastColumnIndex = columnCount - 1;
-  const canDeleteLastRow = !readOnly && canDeleteRow(rows);
-  const canDeleteLastColumn = !readOnly && canDeleteColumn(rows);
-  const canDeleteSelectedRow = !readOnly && !!activeCell && canDeleteRowAt(rows, activeCell.row, headerRowIsProtected);
-  const canDeleteSelectedColumn = !atCellDisabled && canDeleteColumn(rows);
-  /** Hover and focus handlers that highlight what a delete button removes, only while it can. */
-  const previewDeletionOf = (preview: DeletionPreview | null) => {
-    const show = () => setDeletionPreview(preview);
-    const hide = () => setDeletionPreview(null);
-    return { onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide };
-  };
-
-  const controls = (
-    <div className="table-editor-controls" role="group" aria-label="Table editing tools">
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        disabled={readOnly}
-        onClick={() => updateRows((previous) => insertRowAt(previous, previous.length))}
-      >
-        + Row
-      </button>
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        title="Delete the table's last row"
-        disabled={!canDeleteLastRow}
-        {...previewDeletionOf(canDeleteLastRow ? { axis: 'row', index: lastRowIndex } : null)}
-        onClick={() => deleteRow(lastRowIndex)}
-      >
-        Delete last row
-      </button>
-      <div className="table-ctrl-divider" />
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        disabled={readOnly}
-        onClick={() => updateRows(
-          (previous) => insertColumnAt(previous, gridColumnCount(previous)),
-          { kind: 'insert', columnIndex: columnCount },
-        )}
-      >
-        + Col
-      </button>
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        aria-label="Delete last column"
-        title="Delete the table's last column"
-        disabled={!canDeleteLastColumn}
-        {...previewDeletionOf(canDeleteLastColumn ? { axis: 'column', index: lastColumnIndex } : null)}
-        onClick={() => deleteColumn(lastColumnIndex)}
-      >
-        Delete last col
-      </button>
-      <div className="table-ctrl-divider" />
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        aria-label="Insert row below"
-        title="Insert a row below the selected cell"
-        disabled={atCellDisabled}
-        onMouseDown={keepCellFocus}
-        onClick={insertRowBelowActiveCell}
-      >
-        Insert row
-      </button>
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        title="Delete the selected cell's row"
-        disabled={!canDeleteSelectedRow}
-        {...previewDeletionOf(canDeleteSelectedRow && activeCell ? { axis: 'row', index: activeCell.row } : null)}
-        onMouseDown={keepCellFocus}
-        onClick={deleteActiveRow}
-      >
-        Delete selected row
-      </button>
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        aria-label="Insert column right"
-        title="Insert a column right of the selected cell"
-        disabled={atCellDisabled}
-        onMouseDown={keepCellFocus}
-        onClick={insertColumnRightOfActiveCell}
-      >
-        Insert col
-      </button>
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        aria-label="Delete selected column"
-        title="Delete the selected cell's column"
-        disabled={!canDeleteSelectedColumn}
-        {...previewDeletionOf(canDeleteSelectedColumn && activeCell ? { axis: 'column', index: activeCell.column } : null)}
-        onMouseDown={keepCellFocus}
-        onClick={deleteActiveColumn}
-      >
-        Delete selected col
-      </button>
-      <div className="table-ctrl-divider" />
-      <button
-        className="btn btn--sm table-ctrl-btn"
-        aria-pressed={firstColumnPinned}
-        title="Keep the first column in view while scrolling sideways"
-        onMouseDown={keepCellFocus}
-        onClick={toggleFirstColumnPin}
-      >
-        Pin first column
-      </button>
-    </div>
+  const toolbar = (
+    <TableGridToolbar
+      rows={rows}
+      activeCell={activeCell}
+      readOnly={readOnly}
+      headerRowIsProtected={headerRowIsProtected}
+      firstColumnPinned={firstColumnPinned}
+      onToggleFirstColumnPin={toggleFirstColumnPin}
+      onInsertRow={insertRow}
+      onInsertColumn={insertColumn}
+      onDeleteRow={deleteRow}
+      onDeleteColumn={deleteColumn}
+      onPreviewDeletion={setDeletionPreview}
+      extraTableMenuItems={extraTableMenuItems}
+    />
   );
-  const showCellContext = !!controlsHost && cellHasFocus && !tableToolsRequested && !!activeCell;
-  const toolbar = showCellContext && activeCell
-    ? <TableCellContextBar rows={rows} cell={activeCell} onShowTableTools={() => setTableToolsRequested(true)} />
-    : controls;
 
   return (
     <div className={`table-editor-area table-editor-area--${variant}${firstColumnPinned ? ' table-editor-area--first-column-pinned' : ''}`}>
@@ -333,9 +214,11 @@ export function TableGridEditor({
                 {row.map((cell, columnIndex) => (
                   <td
                     key={columnIndex}
-                    className={cellIsInDeletionPreview(deletionPreview, rowIndex, columnIndex)
-                      ? 'table-grid-cell table-grid-cell--deletion-preview'
-                      : 'table-grid-cell'}
+                    className={[
+                      'table-grid-cell',
+                      cellIsInDeletionPreview(deletionPreview, rowIndex, columnIndex) ? 'table-grid-cell--deletion-preview' : '',
+                      activeCell?.row === rowIndex && activeCell.column === columnIndex ? 'table-grid-cell--active' : '',
+                    ].filter(Boolean).join(' ')}
                   >
                     <input
                       className="table-cell-input"
@@ -344,7 +227,6 @@ export function TableGridEditor({
                       data-cell={`${rowIndex}-${columnIndex}`}
                       aria-label={`Row ${rowIndex + 1}, column ${columnIndex + 1}`}
                       onFocus={(event) => handleCellFocus(event.currentTarget, { row: rowIndex, column: columnIndex })}
-                      onBlur={handleCellBlur}
                       onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)}
                     />
                   </td>

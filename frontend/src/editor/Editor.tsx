@@ -78,8 +78,13 @@ import { usePlacementEditorSession } from './usePlacementEditorSession';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useNoteBodyVisibility } from './useNoteBodyVisibility';
-import { useNoteHeadingJump } from './useNoteHeadingJump';
+import { noteShowsHeadings, useNoteHeadingJump } from './useNoteHeadingJump';
+import { HeadingPickerDialog } from './HeadingPickerDialog';
+import { LinkedNoteReturnPlugin } from './LinkedNoteReturnPlugin';
 import { NoteLinkWritingPlugin } from './NoteLinkWritingPlugin';
+import { jumpToOutlineHeading } from './rail/scrollNoteBodyToHeading';
+import { newLinkedNoteDisabledReason, useNewLinkedNote } from './useNewLinkedNote';
+import { useTitleScrolledAway } from './useTitleScrolledAway';
 import { SourceModeNoteLinkLookup } from './SourceModeNoteLinkLookup';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
@@ -142,6 +147,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const focusMoreButton = useCallback(() => moreButtonRef.current?.focus({ preventScroll: true }), []);
   const [aiToolsOpen, setAiToolsOpen] = useState(false);
+  const [headingPickerOpen, setHeadingPickerOpen] = useState(false);
   const {
     closeEditor, openEditor, setCategories, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
@@ -821,6 +827,9 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
     return persistBeforeLeaving();
   }, [flushPendingBody, persistBeforeLeaving]);
 
+  const readNoteWithFieldEdits = useCallback(() => noteRef.current, []);
+  const startNewLinkedNote = useNewLinkedNote({ readNote: readNoteWithFieldEdits, saveNote: saveBeforeServerRewrite });
+
   // The note changed on disk behind the editor: an AI job auto-applied its result
   // (NOTE_UPDATED_EVENT) or something bumped noteReloadSignal. A clean editor just reloads; with
   // unsaved text, reloading would drop it and autosaving would write the stale text over the
@@ -1017,7 +1026,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
     return true;
   }, [saveExplicitly]);
 
-  const { handleBack } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
+  const { handleBack, returnedWithBack } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
     if (findOpen) {
       setFindOpen(false);
       focusMoreButton();
@@ -1030,7 +1039,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
       return false;
     }
     return true;
-  }, { noteId, mode, title, summary, body, pinLocked: note?.pin_locked });
+  }, { noteId, mode, title, summary, readBody: readLatestBodyMarkdown, pinLocked: note?.pin_locked });
 
   // Prev/Next switch notes; flush this note first so its edits land under its own id.
   const noteNavigation = useEditorNoteSequence({
@@ -1172,7 +1181,10 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
   });
 
   const openNoteForEditing = useCallback((id: string) => openEditor(id, 'edit'), [openEditor]);
-  const { structureMenuItems, structureMenuItemsForHeading, structureDialogs, placementWarnings, dismissPlacementWarnings } = useNoteStructureActions({
+  const {
+    structureMenuItems, structureMenuItemsForHeading, extractSelectionItem, openSplitAtHeading, splitDisabledReason,
+    structureDialogs, placementWarnings, dismissPlacementWarnings,
+  } = useNoteStructureActions({
     note, mode, currentBodyRef, rawTextareaRef, flushPendingBody, persistBeforeLeaving, reloadFromDisk,
     unsavedTextBlockedMessage: UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE,
     onNoteRestructured: applyRestructuredNote,
@@ -1278,6 +1290,12 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
     }
   }, [note, noteId, discardDraft, notifyLlmJobSubmitted, readLatestBodyMarkdown]);
 
+  // Phones keep the title on the header's narrow first row only in Read; while editing it moves
+  // to a full-width, wrapping field over the body so long titles can be seen as they are edited.
+  const titleReadOnly = mode === 'read';
+  const compactTitleInHeader = compact && titleReadOnly;
+  const titleScrolledAway = useTitleScrolledAway(editorContainerRef, note !== null && compact && !compactTitleInHeader);
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (!note) {
@@ -1295,11 +1313,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
   const aiToolsDisabledReason = isPinLockedAndHidden || pinRelockedWithUnsavedEdits ? 'Unlock this PIN-locked note to run AI tools on it' : undefined;
   // Focus mode strips chrome, so the rail gives way to the narrow layout there.
   const railDocked = railFits && !editorFocusMode;
-  const titleReadOnly = mode === 'read';
   const capturedInCategory = captureCategoryOf(noteId);
-  // Phones keep the title on the header's narrow first row only in Read; while editing it moves
-  // to a full-width, wrapping field over the body so long titles can be seen as they are edited.
-  const compactTitleInHeader = compact && titleReadOnly;
   const handleTitleChange = (nextTitle: string) => {
     titleRef.current = nextTitle;
     setTitle(nextTitle);
@@ -1323,6 +1337,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
         key={compact ? 'compact' : 'wide'}
         compact={compact}
         compactTitle={compact ? (compactTitleInHeader ? titleField : <CompactHeaderTitleText title={title} />) : undefined}
+        compactBackDestinationShown={!compactTitleInHeader && !titleScrolledAway}
         attachCompactToolsHost={compact && mode === 'edit' && !isImageObject && !isPinLockedAndHidden ? setCompactToolsHost : null}
         compactDetails={compact ? {
           id: detailsId,
@@ -1370,6 +1385,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
         forking={forking}
         onFork={handleFork}
         structureMenuItems={structureMenuItems}
+        onHeadings={compact && !isTable && !isImageObject && !isPinLockedAndHidden ? () => setHeadingPickerOpen(true) : undefined}
         aiToolsDisabledReason={aiToolsDisabledReason}
         onAiTools={() => setAiToolsOpen(true)}
         onDelete={handleDelete}
@@ -1392,7 +1408,12 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
               layout={compact ? 'rows' : 'strip'} />
           )}
           newNoteCategoryLine={capturedInCategory !== null && mode !== 'read'
-            ? <NewNoteCategoryLine note={note} capturedInCategory={capturedInCategory} onChange={handleMetaChange} />
+            ? (
+              <NewNoteCategoryLine
+                note={note} capturedInCategory={capturedInCategory} onChange={handleMetaChange}
+                categoryNames={pickerCategories.map((category) => category.name)}
+              />
+            )
             : null}
           summary={summary}
           readOnly={mode === 'read'}
@@ -1560,9 +1581,12 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
             key={`${noteId}-${reloadKey}`}
             initialConfig={buildNoteEditorLexicalConfig(noteId, (lexicalError) => setError(lexicalError.message))}
           >
-            <Toolbar compact={compact} compactHost={compactToolsHost} />
+            <Toolbar
+              compact={compact} compactHost={compactToolsHost}
+              newLinkedNoteDisabledReason={newLinkedNoteDisabledReason(note)} extractSelection={extractSelectionItem}
+            />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
-            <NoteLinkWritingPlugin noteId={noteId} />
+            <NoteLinkWritingPlugin noteId={noteId} onNewLinkedNote={startNewLinkedNote} />
             <div className="editor-body-wrap">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}
@@ -1579,20 +1603,24 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
             {/* Selection-only updates (a click, arrow keys) are not edits and must not trigger a save. */}
             <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
             <InitBodyPlugin body={body} transformers={transformers} />
+            <LinkedNoteReturnPlugin noteId={noteId} returnedWithBack={returnedWithBack} />
             <FocusNewlyCreatedNoteBodyPlugin noteId={noteId} editorContainerRef={editorContainerRef} />
             <LexicalFindPlugin {...editModeFindProps} />
           </LexicalComposer>
         )}
 
-        {!commentaryOpen && !railDocked && (
-          <RelatedCarousel
-            noteId={noteId} hidden={compactWhileTyping}
-            secondaryLoadQueue={secondaryLoadQueue}
-            collapsed={relatedNotesCollapsed}
-            onCollapsedChange={setRelatedNotesCollapsed}
-          />
-        )}
       </div>
+
+      {/* Outside the scroller: the note scrolls above the strip, never behind it, so the line being
+          written cannot end up underneath. */}
+      {!commentaryOpen && !railDocked && (
+        <RelatedCarousel
+          noteId={noteId} noteCategories={note.categories} hidden={compactWhileTyping}
+          secondaryLoadQueue={secondaryLoadQueue}
+          collapsed={relatedNotesCollapsed}
+          onCollapsedChange={setRelatedNotesCollapsed}
+        />
+      )}
 
       <EditorRail
         docked={railDocked} note={note} mode={mode} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead} currentBody={bodyForRead}
@@ -1613,6 +1641,23 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
       />
       {mergeDialogs}
       {structureDialogs}
+      {headingPickerOpen && !isPinLockedAndHidden && (
+        <HeadingPickerDialog
+          bodyMarkdown={bodyForRead}
+          jumpDisabledReason={noteShowsHeadings(note, mode) ? null : 'Switch to Read or Edit to jump to a heading.'}
+          splitDisabledReason={splitDisabledReason}
+          onJump={(heading) => {
+            setHeadingPickerOpen(false);
+            // Once the sheet is gone and its focus return has run, so neither moves the note again.
+            requestAnimationFrame(() => jumpToOutlineHeading(editorContainerRef.current, heading, mode));
+          }}
+          onSplit={(heading) => {
+            setHeadingPickerOpen(false);
+            openSplitAtHeading(heading);
+          }}
+          onClose={() => setHeadingPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

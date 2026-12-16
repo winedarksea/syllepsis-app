@@ -1,8 +1,9 @@
-/* Finish task dialog: the unchecked items to carry, the follow-up's title and new work, and a
-   preview of the follow-up. Uses the shared dialog shell; only the form layout lives here. */
+/* Finish task dialog: the unchecked items to copy, the follow-up's title and new work, and what
+   will change. Uses the shared dialog shell; only the form layout lives here. */
 .finish-task-dialog__lead,
 .finish-task-dialog__hint,
-.finish-task-dialog__preview-title {
+.finish-task-dialog__outcome p,
+.finish-task-dialog__saved-title {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -22,7 +23,7 @@
 
 .finish-task-dialog__items,
 .finish-task-dialog__field,
-.finish-task-dialog__preview {
+.finish-task-dialog__outcome {
   display: grid;
   gap: var(--sp-2);
   min-width: 0;
@@ -55,31 +56,45 @@
   resize: vertical;
 }
 
-.finish-task-dialog__preview {
-  padding: var(--sp-3);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+.finish-task-dialog__outcome {
+  padding-block-start: var(--sp-3);
+  border-block-start: var(--stroke-hairline) solid var(--color-divider);
 }
 
-.finish-task-dialog__preview-title {
+.finish-task-dialog__saved-title {
   font-weight: 600;
 }
 
-.finish-task-dialog__preview-summary {
-  display: grid;
-  margin: 0;
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
-
-.finish-task-dialog__preview-items {
+.finish-task-dialog__left-behind {
   margin: 0;
   padding-inline-start: var(--sp-5);
   overflow-wrap: anywhere;
 }
 
-.finish-task-dialog__preview-items li::marker {
+.finish-task-dialog__left-behind li::marker {
   content: '☐  ';
+}
+
+.finish-task-dialog__counts {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Phones: the main action first and full width, the quieter choices side by side below it. */
+@media (max-width: 480px) {
+  .finish-task-dialog .dialog-actions > .btn {
+    flex: 1 1 0;
+  }
+
+  .finish-task-dialog .dialog-actions > .btn--primary {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  .finish-task-dialog .finish-task-dialog__counts {
+    order: -2;
+  }
 }

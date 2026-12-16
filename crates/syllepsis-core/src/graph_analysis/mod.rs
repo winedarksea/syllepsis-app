@@ -46,9 +46,9 @@ use fallback::empty_result;
 // re-imported here rather than each test file reaching into the submodules.
 pub use types::{
     GraphAnalysisNode, GraphAnalysisRequest, GraphAnalysisResult, GraphAnalysisSummary,
-    GraphCluster, GraphMode, GraphPriorEdge, GraphProviderMetadata, GraphSemanticEdge,
-    GraphTimelineMeta, GraphTimelineNodeDate, GraphTimelineNodeRange, GraphTimelineTick,
-    TimelineColorBy, TimelineDateField, TimelineGranularity,
+    GraphCluster, GraphLinkEdge, GraphMode, GraphPriorEdge, GraphProviderMetadata,
+    GraphSemanticEdge, GraphTimelineMeta, GraphTimelineNodeDate, GraphTimelineNodeRange,
+    GraphTimelineTick, TimelineColorBy, TimelineDateField, TimelineGranularity,
 };
 #[cfg(test)]
 use {
@@ -66,6 +66,7 @@ use {
 pub struct SemanticGraphCorpus {
     fingerprint: String,
     notes: Vec<Note>,
+    link_edges: Vec<GraphLinkEdge>,
     /// Zero for a note without a fresh vector (see `corpus::build`).
     centroids: Vec<Embedding>,
     embedded_note_indices: Vec<usize>,

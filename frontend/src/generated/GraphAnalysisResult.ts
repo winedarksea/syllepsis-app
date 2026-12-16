@@ -2,10 +2,11 @@
 import type { GraphAnalysisNode } from "./GraphAnalysisNode";
 import type { GraphAnalysisSummary } from "./GraphAnalysisSummary";
 import type { GraphCluster } from "./GraphCluster";
+import type { GraphLinkEdge } from "./GraphLinkEdge";
 import type { GraphMode } from "./GraphMode";
 import type { GraphPriorEdge } from "./GraphPriorEdge";
 import type { GraphProviderMetadata } from "./GraphProviderMetadata";
 import type { GraphSemanticEdge } from "./GraphSemanticEdge";
 import type { GraphTimelineMeta } from "./GraphTimelineMeta";
 
-export type GraphAnalysisResult = { mode: GraphMode, nodes: Array<GraphAnalysisNode>, clusters: Array<GraphCluster>, semantic_edges: Array<GraphSemanticEdge>, prior_edges: Array<GraphPriorEdge>, provider: GraphProviderMetadata, summary: GraphAnalysisSummary, timeline?: GraphTimelineMeta, };
+export type GraphAnalysisResult = { mode: GraphMode, nodes: Array<GraphAnalysisNode>, clusters: Array<GraphCluster>, semantic_edges: Array<GraphSemanticEdge>, prior_edges: Array<GraphPriorEdge>, link_edges: Array<GraphLinkEdge>, provider: GraphProviderMetadata, summary: GraphAnalysisSummary, timeline?: GraphTimelineMeta, };

@@ -1,12 +1,12 @@
 // Loading two notes for a side-by-side comparison, with the passages the overlap query matched in
-// both. Shared by Duplicate Review (a pair core found) and Compare notes (any two notes, or a
-// possible repeat and the note it repeats). Bodies come through the normal get_note path; the
+// both and the words that differ. Shared by Duplicate Review (a pair core found) and Compare notes
+// (any two notes). Bodies come through the normal get_note path; the
 // overlap result carries only byte ranges for the other note, resolved against its body on screen.
 
 import { api } from '../../lib/api';
 import { formatListDate } from '../../lib/formatDate';
 import { bookPositionLabel } from '../../editor/overlapBannerText';
-import type { BookPosition, NoteDto, OverlapCandidate, OverlapDirection } from '../../types';
+import type { BookPosition, NoteDto, OverlapCandidate, OverlapDirection, WordingComparison } from '../../types';
 import type { HighlightedPassage } from './passageHighlightSegments';
 
 /** Notes a comparison takes. */
@@ -17,6 +17,8 @@ export interface ComparedSide {
   /** Where the note sits: its chapter path, "not in book", … */
   positionLabel: string;
   passages: HighlightedPassage[];
+  /** Words here that the other note has otherwise, or not at all. */
+  differences: HighlightedPassage[];
 }
 
 export interface ComparedNotes {
@@ -26,15 +28,14 @@ export interface ComparedNotes {
   passagesError: string | null;
   /** How the first note overlaps the second; null when no overlap was found. */
   overlapDirection: OverlapDirection | null;
+  /** How the words relate; null when that could not be told (a PIN-locked note). */
+  wording: WordingComparison | null;
 }
 
-/** Two chosen notes, or one note with whichever note its wording repeats. */
-export type ComparisonTarget =
-  | { kind: 'two_notes'; firstNoteId: string; secondNoteId: string }
-  | { kind: 'repeat_and_match'; repeatNoteId: string };
-
-export const NO_MATCHING_NOTE_MESSAGE =
-  'The note this one repeats could not be found. It may have changed since; select any two notes to compare them.';
+export interface ComparisonTarget {
+  firstNoteId: string;
+  secondNoteId: string;
+}
 
 /** The body may be shown: a locked note's stored text is ciphertext until it is unlocked. */
 export function noteBodyIsReadable(note: Pick<NoteDto, 'pin_locked' | 'unlocked'>): boolean {
@@ -47,12 +48,6 @@ export function comparedSideMetaText({ note, positionLabel }: ComparedSide): str
   return updated ? `${positionLabel} · Updated ${updated}` : positionLabel;
 }
 
-/** The note a possible repeat repeats: the best candidate that holds its wording. `candidates`
- * are best first, so any other overlap is used only when none holds it. */
-function bestMatchForRepeat(candidates: readonly OverlapCandidate[]): OverlapCandidate | null {
-  return candidates.find((candidate) => candidate.direction !== 'candidate_in_query') ?? candidates[0] ?? null;
-}
-
 /** The overlap query lists only overlapping notes, so without a position the note itself says
  * whether it is in the book. */
 function positionLabelFor(note: NoteDto, position: BookPosition | null): string {
@@ -60,47 +55,51 @@ function positionLabelFor(note: NoteDto, position: BookPosition | null): string 
 }
 
 function comparedSides(
-  firstNote: NoteDto, secondNote: NoteDto, overlap: OverlapCandidate | null, passagesError: string | null,
+  firstNote: NoteDto, secondNote: NoteDto, overlap: OverlapCandidate | null, wording: WordingComparison | null,
+  passagesError: string | null,
 ): ComparedNotes {
   const matches = overlap?.matches ?? [];
+  const differences = wording?.differences ?? [];
   return {
     first: {
       note: firstNote,
       positionLabel: positionLabelFor(firstNote, overlap?.query_position ?? null),
       passages: matches.map((match) => ({ range: match.ranges[0], expectedText: match.query_text })),
+      differences: differences.map((difference) => ({ range: difference.own_range })),
     },
     second: {
       note: secondNote,
       positionLabel: positionLabelFor(secondNote, overlap?.candidate_position ?? null),
       passages: matches.map((match) => ({ range: match.ranges[1] })),
+      differences: differences.map((difference) => ({ range: difference.other_range })),
     },
     passagesError,
     overlapDirection: overlap?.direction ?? null,
+    wording,
   };
 }
 
-async function loadTwoNotes(firstNoteId: string, secondNoteId: string): Promise<ComparedNotes> {
-  const [firstNote, secondNote] = await Promise.all([api.getNote(firstNoteId), api.getNote(secondNoteId)]);
+/** The word comparison adds to the two bodies; without it they still show, unexplained. */
+async function wordingOf(firstNoteId: string, secondNoteId: string): Promise<WordingComparison | null> {
   try {
-    const candidates = await api.overlapCandidates(firstNoteId);
-    const overlap = candidates.find((candidate) => candidate.note_id === secondNoteId) ?? null;
-    return comparedSides(firstNote, secondNote, overlap, null);
+    return await api.compareNoteWording(firstNoteId, secondNoteId);
   } catch (error) {
-    return comparedSides(firstNote, secondNote, null, String(error));
+    console.warn('Compare notes: could not compare the wording', error);
+    return null;
   }
 }
 
-async function loadRepeatAndMatch(repeatNoteId: string): Promise<ComparedNotes> {
-  const match = bestMatchForRepeat(await api.overlapCandidates(repeatNoteId));
-  if (!match) throw new Error(NO_MATCHING_NOTE_MESSAGE);
-  const [repeatNote, matchedNote] = await Promise.all([api.getNote(repeatNoteId), api.getNote(match.note_id)]);
-  return comparedSides(repeatNote, matchedNote, match, null);
-}
-
-export function loadComparedNotes(target: ComparisonTarget): Promise<ComparedNotes> {
-  return target.kind === 'two_notes'
-    ? loadTwoNotes(target.firstNoteId, target.secondNoteId)
-    : loadRepeatAndMatch(target.repeatNoteId);
+export async function loadComparedNotes({ firstNoteId, secondNoteId }: ComparisonTarget): Promise<ComparedNotes> {
+  const [firstNote, secondNote, wording] = await Promise.all([
+    api.getNote(firstNoteId), api.getNote(secondNoteId), wordingOf(firstNoteId, secondNoteId),
+  ]);
+  try {
+    const candidates = await api.overlapCandidates(firstNoteId);
+    const overlap = candidates.find((candidate) => candidate.note_id === secondNoteId) ?? null;
+    return comparedSides(firstNote, secondNote, overlap, wording, null);
+  } catch (error) {
+    return comparedSides(firstNote, secondNote, null, wording, String(error));
+  }
 }
 
 /** The note a merge keeps, by core's rule for a review pair (app/duplicate_review.rs): the one

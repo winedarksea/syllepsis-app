@@ -2,10 +2,10 @@
 // wider screens. Similarity gets a full-width slider with the connection count under it; the
 // algorithm names and knobs wait behind Advanced. Timeline has its own date and colour options.
 
+import { SwitchRow } from '../components/SwitchRow';
 import { Dialog } from '../components/Dialog';
 import { useStore, type GraphTitleMode } from '../lib/store';
 import { CLUSTER_PRESETS } from './graph/graphClusterPresets';
-import { GraphSwitchRow } from './graph/GraphSwitchRow';
 import { GraphTimelineSettings } from './graph/GraphTimelineSettings';
 import './GraphSettingsSheet.css';
 
@@ -81,7 +81,7 @@ function SimilarityAndTitleSettings({ clusters, visibleSemanticEdges }: { cluste
       </section>
 
       <section className="gv-settings-section">
-        <GraphSwitchRow
+        <SwitchRow
           label="Prior relationships"
           checked={store.showGraphPriorRelationships}
           onChange={store.setShowGraphPriorRelationships}
@@ -132,7 +132,7 @@ function AdvancedClusterSettings() {
       onToggle={(event) => store.setGraphAdvancedOpen(event.currentTarget.open)}
     >
       <summary>Advanced{preset ? ` · ${preset.algorithm}` : ''}</summary>
-      <GraphSwitchRow
+      <SwitchRow
         label="Automatic defaults"
         checked={automatic}
         onChange={store.setGraphAutomaticClusterDefaults}

@@ -260,7 +260,7 @@ describe.each([
       taskEntry('plain', { title: 'Plain chore', status: 'done', completed: '2026-07-04' }),
     ]);
     render(<TasksView />);
-    expect(await screen.findByText('Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up')).toBeTruthy();
+    expect(await screen.findByText('Done · 1 completed · 1 copied · 1 left behind · 1 new')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open follow-up of Write report' })).toBeTruthy();
     expect(screen.getByText('Follow-up: 1 copied + 1 new')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open original of Report, part two' })).toBeTruthy();
@@ -273,6 +273,14 @@ describe('TasksView Completion log', () => {
     vi.mocked(api.completionLog).mockResolvedValue({
       days: [{ date: '2026-07-04', tasks: [taskEntry('original', { title: 'Write report', status: 'done', handoff: HANDOFF })] }],
       done_without_date: [], cancelled: [],
+      history: [{
+        date: '2026-07-04',
+        events: [
+          { note_id: 'original', title: 'Write report', event: 'done' },
+          { note_id: 'original', title: 'Write report', event: 'handed_off', follow_up_id: 'part-two' },
+          { note_id: 'original', title: 'Write report', event: 'reopened' },
+        ],
+      }],
     });
     render(<TasksView />);
     await screen.findByText('Buy rope');
@@ -280,7 +288,10 @@ describe('TasksView Completion log', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Completion log' }));
     expect(await screen.findByText('Write report')).toBeTruthy();
     expect(screen.getByText(/^Currently completed tasks/)).toBeTruthy();
-    expect(screen.getByText(/1 carried forward/)).toBeTruthy();
+    expect(screen.getByText(/1 copied/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(screen.getByText('Done · Handed off · Reopened')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open follow-up of Write report' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
     expect(useStore.getState().taskPreferences.layout).toBe('board');
 

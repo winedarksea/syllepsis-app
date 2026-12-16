@@ -192,6 +192,14 @@ function taskListGroupFor(task: TaskEntry): TaskListGroupId {
   }
 }
 
+/** The To-Do column's sections, in the column's order, empty ones left out: ready work, then what
+ * needs an answer, what was put off, and plain notes. */
+export function splitTodoColumn(todo: TaskEntry[]): Pick<TaskListGroup, 'id' | 'label' | 'tasks'>[] {
+  return TASK_LIST_GROUP_ORDER
+    .map((id) => ({ id, label: TASK_LIST_GROUP_LABELS[id], tasks: todo.filter((task) => taskListGroupFor(task) === id) }))
+    .filter((section) => section.tasks.length > 0);
+}
+
 /** The list layout: one group per status in workflow order, empty groups left out. */
 export function groupTasksForList(tasks: TaskEntry[]): TaskListGroup[] {
   const byGroup = new Map<TaskListGroupId, TaskEntry[]>();

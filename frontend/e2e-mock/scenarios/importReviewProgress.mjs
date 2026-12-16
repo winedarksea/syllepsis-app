@@ -11,8 +11,11 @@ const SOURCE_TEXT = [
   REPEATED_PARAGRAPH,
   'Turning the head by 10 degrees was enough to resolve most confusions.',
   REPEATED_PARAGRAPH,
+  'Turning the head by 20 degrees was enough to resolve most confusions.',
 ].join('\n\n');
-const IMPORTED_NOTE_COUNT = 4;
+const IMPORTED_NOTE_COUNT = 5;
+// Two pairs, each listed once: the same paragraph twice, and one claim with two numbers.
+const LISTED_ROW_COUNT = 3;
 // A later paste that repeats a note already saved, so its duplicate hint can be peeked.
 const NEXT_SOURCE_TEXT = REPEATED_PARAGRAPH;
 const EDITED_NEXT_TITLE = 'Head turns and front-back confusions';
@@ -46,7 +49,9 @@ export default {
       check('progress: names the uncategorized note and the repeats', text.includes('1 uncategorized') && text.includes('2 possible repeats'), text);
       const headings = await page.locator('.import-review-group-heading').allInnerTexts();
       check('groups: possible repeats first, Uncategorized last', /^Possible repeats/.test(headings[0] ?? '') && /^Uncategorized/.test(headings.at(-1) ?? ''), JSON.stringify(headings));
-      check('rows: every imported note is listed', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT);
+      check('rows: each repeated pair is listed once', await page.locator('.list-row').count() === LISTED_ROW_COUNT);
+      const relations = await page.locator('.possible-repeat__relation').allInnerTexts();
+      check('pairs: same text and different values are told apart', relations.includes('Same text in two notes') && relations.includes('Different values · 10 and 20'), JSON.stringify(relations));
       await shot('this-import');
     });
 
@@ -56,7 +61,7 @@ export default {
       await page.getByRole('menuitem', { name: 'Keep as reference' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       await page.getByText(`1 of ${IMPORTED_NOTE_COUNT} sorted`).first().waitFor({ state: 'visible' });
-      check('review: the sorted note leaves This import', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT - 1);
+      check('review: its other half takes its place, now a repeat of a sorted note', await page.locator('.list-row').count() === LISTED_ROW_COUNT);
       await shot('this-import-one-sorted');
     });
 
@@ -97,7 +102,7 @@ export default {
       await progressLine().waitFor({ state: 'visible' });
       const text = await progressText();
       check('resume: lands on the same progress', text.includes(`1 of ${IMPORTED_NOTE_COUNT} sorted`), text);
-      check('resume: the rows still to review', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT - 1);
+      check('resume: the rows still to review', await page.locator('.list-row').count() === LISTED_ROW_COUNT);
     });
   },
 };

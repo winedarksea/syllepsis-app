@@ -10,7 +10,8 @@ const ONCE_AGAIN_TEXT = `${ONCE_TEXT} Brackets rarely move.`;
 const EVERY_SESSION_TEXT = 'Check the speaker arc before every session. Brackets can slip overnight.';
 // Filler keeps the two chosen notes below the fold, so the scroll position has something to lose.
 const FILLER_COUNT = 24;
-const FILLER_TEXTS = Array.from({ length: FILLER_COUNT }, (_, index) => `Cable note ${index + 1}: coil and label run ${index + 1}.`);
+// A letter each: notes that differ only in a number would be possible repeats of one another.
+const FILLER_TEXTS = Array.from({ length: FILLER_COUNT }, (_, index) => `Cable note ${index + 1}: coil and label run ${String.fromCharCode(65 + index)}.`);
 const SOURCE_TEXT = ['# Cables', ...FILLER_TEXTS, '# Speaker setup', ONCE_TEXT, EVERY_SESSION_TEXT, ONCE_AGAIN_TEXT].join('\n\n');
 const IMPORTED_NOTE_COUNT = FILLER_COUNT + 3;
 const CONFLICT_QUESTION = 'Did the mounting hardware change between these sessions?';
@@ -62,7 +63,7 @@ export default {
       await page.locator('.list-row').filter({ hasText: 'Cable note 20' }).first().locator('.list-row__body').click();
       await page.locator('.list-row').filter({ hasText: EVERY_SESSION_TEXT }).first().locator('.list-row__body').click();
       const scrollBefore = await listScrollTop();
-      const inlineCompare = page.getByRole('button', { name: 'Compare…' });
+      const inlineCompare = page.getByRole('button', { name: 'Compare…', exact: true });
       if (await inlineCompare.count()) await inlineCompare.click();
       else {
         await page.getByRole('button', { name: 'Actions for the selected notes' }).click();
@@ -82,7 +83,7 @@ export default {
     });
 
     await step('repeat-row-with-everything', async () => {
-      // The most a footer can hold: a source badge and a suggestion beside all three actions.
+      // A pair's row: its source badge beside the one action that matters.
       await page.evaluate((text) => {
         const state = window.__E2E_MOCK_STATE;
         const repeats = state.liveNotes().filter((note) => note.body.startsWith(text));
@@ -97,7 +98,7 @@ export default {
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       const actionBoxes = await page.locator('.notebox-row').filter({ has: page.locator('.notebox-row__compare') })
         .locator('.notebox-row__actions > button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
-      check('repeat row: its three actions share one line', actionBoxes.length === 3 && actionBoxes.every((box) => Math.abs(box.y - actionBoxes[0].y) < 1), JSON.stringify(actionBoxes));
+      check('repeat row: Compare pair is its only action', actionBoxes.length === 1, JSON.stringify(actionBoxes));
       check('repeat row: no sideways scroll', !(await horizontalOverflow(page)));
       await shot('repeat-row-with-everything');
     });
@@ -106,14 +107,14 @@ export default {
       await page.locator('.uq-list').evaluate((list) => { list.scrollTop = 0; });
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       await shot('this-import-repeat-row');
-      await page.getByRole('button', { name: /^Compare .* with the note it repeats$/ }).first().click();
+      await page.getByRole('button', { name: /^Compare pair: / }).first().click();
       await compareDialog().locator('mark.dr-match').first().waitFor({ state: 'visible' });
       check('match: the shared wording is marked in both notes', await compareDialog().locator('mark.dr-match').count() === 2);
       const question = compareDialog().getByRole('textbox', { name: 'Question for review' });
       await question.fill(CONFLICT_QUESTION);
       await shot('compare-repeat-with-question');
 
-      await compareDialog().getByRole('button', { name: 'Preview a merge…' }).click();
+      await compareDialog().getByRole('button', { name: 'Preview merge…' }).click();
       const mergePreview = page.getByRole('dialog', { name: 'Review merge' });
       await mergePreview.getByRole('textbox', { name: 'Merged body' }).waitFor({ state: 'visible' });
       await mergePreview.getByRole('button', { name: 'Cancel' }).click();
@@ -194,15 +195,15 @@ export default {
           return { target: state.liveNotes()[0], trashed_source_note_ids: [repeatId], follow_through_warnings: [] };
         };
       });
-      // The reload restarted the mock's ids, so the earlier import's note is in this batch too: two
-      // notes with the same wording, each a repeat of the other.
+      // The earlier import left two notes holding this wording, so this batch's rows are the new note
+      // and the earlier one it was also found in.
       const repeatIds = () => page.locator('.notebox-row:has(.notebox-row__compare)').evaluateAll((rows) => rows.map((row) => row.dataset.noteboxNoteId));
       const [mergedId, nextId, ...others] = await repeatIds();
       check('merge: two repeats to start with', Boolean(nextId) && others.length === 0, `${mergedId} ${nextId} ${others}`);
       await page.locator('.notebox-row__compare').first().focus();
       await page.keyboard.press('Enter');
       await compareDialog().locator('.dr-side').nth(1).waitFor({ state: 'visible' });
-      await compareDialog().getByRole('button', { name: 'Preview a merge…' }).focus();
+      await compareDialog().getByRole('button', { name: 'Preview merge…' }).focus();
       await page.keyboard.press('Enter');
       const mergePreview = page.getByRole('dialog', { name: 'Review merge' });
       await mergePreview.getByRole('textbox', { name: 'Merged body' }).waitFor({ state: 'visible' });

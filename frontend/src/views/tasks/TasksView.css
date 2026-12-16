@@ -392,6 +392,12 @@
   line-height: var(--line-height-tight);
 }
 
+.task-next-item {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  overflow-wrap: anywhere;
+}
+
 @media (hover: hover) {
   .task-card:hover {
     border-color: var(--color-border-focus);

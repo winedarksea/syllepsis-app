@@ -55,7 +55,6 @@ export function OpenQuestionsPanel({ state, onRetry, onMerged }: {
       {comparedQuestion && (
         <CompareNotesDialog
           target={{
-            kind: 'two_notes',
             firstNoteId: comparedQuestion.first.note_id,
             secondNoteId: comparedQuestion.second.note_id,
           }}

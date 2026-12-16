@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import type { TextImportPreviewItem } from '../types';
 import { assembleImportCommitItems } from './text-import/assembleImportCommitItems';
@@ -15,7 +16,6 @@ import {
   job,
   preview,
   previewItem,
-  stubInMemoryLocalStorage,
   stubTextImportApiDefaults,
 } from './text-import/textImportTestFixtures';
 
@@ -36,6 +36,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));

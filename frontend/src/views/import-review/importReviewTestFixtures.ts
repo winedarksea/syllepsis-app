@@ -1,6 +1,6 @@
 // Shared builders for the import review tests.
 
-import type { ImportBatchSummary, NoteDto } from '../../types';
+import type { ImportBatchSummary, NoteDto, PossibleRepeat } from '../../types';
 import { noteboxNoteFixture, type NoteboxNoteFixtureOptions } from '../noteboxTestFixtures';
 
 export function importBatchSummary(overrides: Partial<ImportBatchSummary> & Pick<ImportBatchSummary, 'id'>): ImportBatchSummary {
@@ -11,8 +11,15 @@ export function importBatchSummary(overrides: Partial<ImportBatchSummary> & Pick
     reviewed_count: 0,
     reviewed: { placed_in_book: 0, kept_as_reference: 0, merged_into_another_note: 0, trashed: 0 },
     uncategorized_count: 0,
-    possible_repeat_note_ids: [],
+    possible_repeats: [],
     ...overrides,
+  };
+}
+
+export function possibleRepeat(noteId: string, overrides: Partial<PossibleRepeat> = {}): PossibleRepeat {
+  return {
+    note_id: noteId, match_note_id: 'own', match_title: 'My own note', match_import_label: null,
+    match_is_same_pair: false, relation: 'same_text', difference: null, ...overrides,
   };
 }
 

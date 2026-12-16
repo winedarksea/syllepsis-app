@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use syllepsis_core::app::notebox_badges::{badges_by_note_id, NoteboxBadge};
 use syllepsis_core::id::NoteId;
@@ -82,6 +82,61 @@ pub(crate) fn notebox_orphans_in_book(
     Ok(NoteboxOrphanSummary {
         count: note_ids.len(),
         note_ids,
+    })
+}
+
+/// The Notebox's "Often opened on this device" filter: the notes it matches and the rule it used,
+/// so the option can state the threshold. Ids only, so a note the list does not show (hidden,
+/// in the trash) is never named by it. Like the orphan summary, not gated on
+/// `notebox_badges.enabled`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct NoteboxOftenOpenedSummary {
+    pub note_ids: Vec<String>,
+    pub min_opens: u32,
+    pub window_days: u32,
+}
+
+#[tauri::command]
+pub async fn notebox_often_opened(
+    app_handle: AppHandle,
+) -> Result<NoteboxOftenOpenedSummary, String> {
+    with_book_on_worker(app_handle, move |_app, state, book| {
+        notebox_often_opened_in_book(state, book)
+    })
+    .await
+}
+
+pub(crate) fn notebox_often_opened_in_book(
+    state: &AppState,
+    book: &Book,
+) -> Result<NoteboxOftenOpenedSummary, String> {
+    let cfg = book.config.notebox_badges.sanitized();
+    let now = Utc::now();
+    let often_opened_note_ulids = state.note_open_history.read_for_book(
+        &book.metadata.book_id,
+        cfg.evergreen_window_days,
+        now,
+        |recorded_note_ulids| deleted_note_ulids_among(book, recorded_note_ulids),
+        |history| {
+            history.note_ulids_opened_at_least(
+                cfg.evergreen_min_opens as usize,
+                now,
+                Duration::days(i64::from(cfg.evergreen_window_days)),
+            )
+        },
+    )?;
+    let note_ids = book
+        .store
+        .indexed_note_ids_including_unparseable()
+        .iter()
+        .filter(|note_id| often_opened_note_ulids.contains(&note_id.ulid().to_ascii_lowercase()))
+        .map(|note_id| note_id.to_string())
+        .collect();
+    Ok(NoteboxOftenOpenedSummary {
+        note_ids,
+        min_opens: cfg.evergreen_min_opens,
+        window_days: cfg.evergreen_window_days,
     })
 }
 
@@ -199,6 +254,27 @@ mod tests {
         assert!(notebox_badges_in_book(&state, &book, &[orphan])
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn often_opened_lists_notes_over_the_threshold_with_the_rule_it_used() {
+        let state = AppState::new();
+        let (_dir, mut book) = open_book(&state);
+        book.config.notebox_badges.evergreen_min_opens = 2;
+        // The filter is not a badge, so turning badges off leaves it working.
+        book.config.notebox_badges.enabled = false;
+        let often = note_with_body(&book, "Often", "body");
+        let once = note_with_body(&book, "Once", "body");
+        for id in [&often, &often, &once] {
+            state
+                .note_open_history
+                .record_open_in_open_book(id, Utc::now())
+                .unwrap();
+        }
+
+        let summary = notebox_often_opened_in_book(&state, &book).unwrap();
+        assert_eq!(summary.note_ids, vec![often]);
+        assert_eq!((summary.min_opens, summary.window_days), (2, 30));
     }
 
     #[test]

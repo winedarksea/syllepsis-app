@@ -16,6 +16,7 @@ import {
 } from './graphPointerMath';
 import { GraphCanvasTools } from './GraphCanvasTools';
 import { GraphEdges } from './graph/GraphEdges';
+import { graphNodeIdsNearSelection } from './graph/graphEdgeRelevance';
 import { GraphLabelText } from './graph/GraphLabelText';
 import { groupNodesByCluster } from './graph/graphSelection';
 import { GRAPH_LABEL_CALIBRATION_TEXT, useGraphLabelMetrics, type GraphLabelProbes } from './graph/graphLabelMeasure';
@@ -130,6 +131,13 @@ export function GraphCanvas({
   useEffect(() => {
     if (cameraSettled.current) onCameraChangeRef.current?.(camera);
   }, [camera]);
+
+  const nearSelection = useMemo(
+    () => graphNodeIdsNearSelection(selection, result.link_edges, semanticEdges),
+    [selection, result.link_edges, semanticEdges],
+  );
+  const focusClusterId = selection.clusterId;
+  const clusterIsDistant = (clusterId: number) => nearSelection !== null && clusterId !== focusClusterId;
 
   const labels = useGraphLabelLayout({
     nodes: result.nodes,
@@ -296,7 +304,9 @@ export function GraphCanvas({
           {result.clusters.map((cluster) => {
             const points = (nodesByCluster.get(cluster.id) ?? []).map(graphNodePoint);
             if (points.length === 0) return null;
-            const selectedClass = selection.clusterId === cluster.id ? ' gv-cluster-region--selected' : '';
+            const selectedClass = selection.clusterId === cluster.id
+              ? ' gv-cluster-region--selected'
+              : clusterIsDistant(cluster.id) ? ' gv-cluster-region--distant' : '';
             return (
               <g key={cluster.id} className={`gv-cluster-region ${clusterClassName(cluster.id)}${selectedClass}`}>
                 {points.length === 1 ? (
@@ -317,6 +327,7 @@ export function GraphCanvas({
         <GraphEdges
           semanticEdges={semanticEdges}
           priorEdges={showPriorRelationships ? result.prior_edges : NO_PRIOR_EDGES}
+          linkEdges={result.link_edges}
           pointsById={pointsById}
           selectedNodeId={selection.nodeId}
           selectedClusterMemberIds={selection.clusterMemberIds}
@@ -327,7 +338,9 @@ export function GraphCanvas({
           {result.clusters.map((cluster) => {
             const label = labels.get(clusterLabelKey(cluster.id));
             if (!label) return null;
-            const selectedClass = selection.clusterId === cluster.id ? ' gv-cluster-label-group--selected' : '';
+            const selectedClass = selection.clusterId === cluster.id
+              ? ' gv-cluster-label-group--selected'
+              : clusterIsDistant(cluster.id) ? ' gv-cluster-label-group--distant' : '';
             return (
               <g
                 key={cluster.id}
@@ -348,7 +361,7 @@ export function GraphCanvas({
             const inSelectedCluster = selection.clusterMemberIds.has(node.id);
             const label = labels.get(nodeLabelKey(node.id));
             const clusterClass = node.cluster_id == null ? '' : ` gv-node--${node.cluster_id % 5}`;
-            const stateClasses = `${active ? ' gv-node-active' : ''}${selected ? ' gv-node-selected' : ''}${inSelectedCluster ? ' gv-node-in-selection' : ''}`;
+            const stateClasses = `${active ? ' gv-node-active' : ''}${selected ? ' gv-node-selected' : ''}${inSelectedCluster ? ' gv-node-in-selection' : ''}${nearSelection && !active && !nearSelection.has(node.id) ? ' gv-node--distant' : ''}`;
             return (
               <g
                 key={node.id}

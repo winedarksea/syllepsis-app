@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../lib/store';
 import type { BookInfo } from '../types';
 import { forgetAllGraphViewMemory } from './graph/graphViewMemory';
-import { twoClusterGraphResult } from './graph/graphTestFixtures';
+import { InertIntersectionObserver, twoClusterGraphResult } from './graph/graphTestFixtures';
 import { GraphView } from './GraphView';
 
 const apiMocks = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ const svgViewBox = () => document.querySelector('svg.gv-svg')?.getAttribute('vie
 
 describe('GraphView selection and camera survive leaving for the editor', () => {
   beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', InertIntersectionObserver);
     forgetAllGraphViewMemory();
     apiMocks.getBookConfig.mockResolvedValue({ embedding: { model_id: 'test-embedder' } });
     apiMocks.localModelAvailability.mockResolvedValue(null);

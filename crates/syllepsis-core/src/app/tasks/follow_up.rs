@@ -21,7 +21,8 @@ use chrono::{NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::handoff_record::{
-    handoff_record_for_original, open_item_texts, take_each_once, FollowUpItems,
+    handoff_record_for_original, open_item_texts, refuse_items_other_than_saved, take_each_once,
+    FollowUpItems,
 };
 use super::status_dates::{apply_workflow_status_change, parse_client_local_date};
 use crate::app::commands::ensure_categories_declared;
@@ -29,7 +30,9 @@ use crate::app::dto::NoteDto;
 use crate::app::note_link_targets::note_link_label;
 use crate::error::{CoreError, CoreResult};
 use crate::id::{is_valid_ulid, NoteId};
-use crate::model::{ClassificationKind, Note, NoteStatus, ObjectType, TaskContinuationRecord};
+use crate::model::{
+    ClassificationKind, Note, NoteStatus, ObjectType, TaskContinuationRecord, TaskHistoryEvent,
+};
 use crate::note_links::{linked_note_ulids, note_link_markdown};
 use crate::storage::{Book, NoteStore};
 
@@ -53,6 +56,11 @@ pub struct FinishTaskWithFollowUpRequest {
     pub categories: Vec<String>,
     /// The client's local `YYYY-MM-DD`, for the original's completion date.
     pub today_date: String,
+    /// Link a follow-up found by [`super::find_unfinished_follow_up`], which may have been edited
+    /// since: never creates one, and its items as they are now need not match its record.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub links_saved_follow_up_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +110,11 @@ pub(super) fn finish_task_with_follow_up_saving_with(
                 adopt_follow_up_from_earlier_attempt(existing, &original)?,
                 true,
             ),
+            None if request.links_saved_follow_up_only => {
+                return Err(CoreError::NotFound(
+                    "the saved follow-up is gone; nothing was changed".to_string(),
+                ));
+            }
             None => {
                 if book.identity_is_registered(&follow_up_id) {
                     return Err(CoreError::InvalidId(format!(
@@ -129,13 +142,28 @@ pub(super) fn finish_task_with_follow_up_saving_with(
     // finishing a Cancelled task still moves it to Done, which is what the user chose.
     let record_owed = continuation.is_some() && !already_recorded;
     if original.metadata.status != Some(NoteStatus::Done) || record_owed {
+        // Before the handoff is recorded, so the history starts without it and gains it once.
+        apply_workflow_status_change(&mut original.metadata, Some(NoteStatus::Done), today);
         // A follow-up saved before records were kept has none to copy; then neither has the task.
         if let Some(continuation) = continuation {
-            let record =
-                handoff_record_for_original(&original, &follow_up.id, continuation, &items, today)?;
+            if !request.links_saved_follow_up_only {
+                refuse_items_other_than_saved(continuation, &items)?;
+            }
+            let record = handoff_record_for_original(
+                &original,
+                &follow_up.id,
+                continuation,
+                &items.carried,
+                today,
+            );
             original.metadata.handoff.record_handoff(record);
+            if record_owed {
+                original
+                    .metadata
+                    .task_history
+                    .push(TaskHistoryEvent::handed_off(follow_up.id.clone(), today));
+            }
         }
-        apply_workflow_status_change(&mut original.metadata, Some(NoteStatus::Done), today);
         original.metadata.dates.updated = Utc::now();
         save_note(book, &original).map_err(|error| {
             CoreError::InvalidBook(format!(
@@ -187,7 +215,7 @@ fn follow_up_note_id(
 }
 
 /// The follow-up's record of continuing `original`, if it carries one.
-fn continuation_of_original<'note>(
+pub(super) fn continuation_of_original<'note>(
     follow_up: &'note Note,
     original: &Note,
 ) -> Option<&'note TaskContinuationRecord> {

@@ -214,3 +214,53 @@ fn import_refuses_a_bundled_commentary_id_of_another_type_before_writing() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn export_preview_counts_exactly_what_the_pack_holds() {
+    let (_d, book) = book();
+    let shared = add(&book, "In both", "fine", &["garden", "soil"]);
+    add(&book, "Soil only", "fine", &["soil"]);
+    add(&book, "Elsewhere", "fine", &["kitchen"]);
+    let diary = add(&book, "Diary", "private", &["garden"]);
+    set_hidden(&book, &diary);
+    let trashed = add(&book, "Trashed", "gone", &["garden"]);
+    let mut trashed_note = book
+        .store
+        .read_note(&NoteId::parse(&trashed).unwrap())
+        .unwrap();
+    trashed_note.metadata.lifecycle.marked_for_deletion_at = Some(chrono::Utc::now());
+    book.save_note(&trashed_note).unwrap();
+    crate::app::commentary::create_commentary(&book, &shared, CommentaryKind::Proposal, "idea")
+        .unwrap();
+    locked_parent_with_sealed_commentary(&book);
+
+    let mut chosen = spec();
+    chosen.categories = vec!["garden".into(), "soil".into()];
+    chosen.include_commentary = true;
+    for (handling, notes, commentary) in [
+        (LockedNoteHandling::Skip, 2, 1),
+        (LockedNoteHandling::Decrypt, 3, 2),
+    ] {
+        chosen.locked_note_handling = handling;
+        let preview = preview_export(&book, &chosen).unwrap();
+        assert_eq!(
+            preview,
+            ExportPreview {
+                notes,
+                categories: 2,
+                locked_notes: 1,
+                hidden_notes: 1,
+                commentary,
+            }
+        );
+        let (pack, _) = build_pack_with_key(&book, &chosen, Some(&book_key())).unwrap();
+        assert_eq!(pack.notes.len(), preview.notes);
+        assert_eq!(pack.categories.len(), preview.categories);
+        assert_eq!(pack.commentary.len(), preview.commentary);
+    }
+
+    chosen.export_all = true;
+    chosen.include_commentary = false;
+    let whole_book = preview_export(&book, &chosen).unwrap();
+    assert_eq!((whole_book.notes, whole_book.commentary), (4, 0));
+}

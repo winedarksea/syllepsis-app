@@ -11,6 +11,7 @@ import { noteComparisonHandlers } from './handlers/noteComparisonHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
 import { openQuestionHandlers } from './handlers/openQuestionHandlers.js';
+import { packHandlers } from './handlers/packHandlers.js';
 import { placementHandlers } from './handlers/placementHandlers.js';
 import { searchApiHandlers } from './handlers/searchApiHandlers.js';
 import { searchHandlers } from './handlers/searchHandlers.js';
@@ -21,7 +22,7 @@ import { worldHandlers } from './handlers/worldHandlers.js';
 const HANDLER_GROUPS = [
   libraryHandlers, noteHandlers, noteComparisonHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers,
   insightHandlers, taskHandlers, checklistHandlers, followUpHandlers, openQuestionHandlers, tableHandlers, linkAndJobHandlers, importHandlers,
-  worldHandlers,
+  worldHandlers, packHandlers,
 ];
 
 export function createMockHandlerTable(state) {

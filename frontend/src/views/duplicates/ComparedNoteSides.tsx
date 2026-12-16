@@ -11,7 +11,7 @@ import { PassageHighlight } from './PassageHighlight';
 const PROSE_NOTE_TYPES: ReadonlySet<NoteDto['type']> = new Set(['note', 'commentary']);
 
 function ComparedBody({ side }: { side: ComparedSide }) {
-  const { note, passages } = side;
+  const { note, passages, differences } = side;
   if (!noteBodyIsReadable(note)) {
     return <p className="dr-body dr-body-empty">This note is PIN-locked. Unlock it to compare its text.</p>;
   }
@@ -22,7 +22,7 @@ function ComparedBody({ side }: { side: ComparedSide }) {
       </p>
     );
   }
-  return <PassageHighlight body={note.body} passages={passages} />;
+  return <PassageHighlight body={note.body} passages={passages} differences={differences} />;
 }
 
 export function ComparedNoteSides({ sides, onTitleClick }: {

@@ -1,7 +1,8 @@
+/* One quiet row under the note, on the writing surface, set apart by a hairline only. */
 .rc-root {
-  border-top: 1px solid var(--color-divider);
-  padding: var(--sp-3) var(--sp-6);
-  background: var(--color-surface);
+  border-top: var(--stroke-hairline) solid var(--color-divider);
+  padding-inline: var(--list-gutter);
+  background: var(--color-bg);
   flex-shrink: 0;
 }
 
@@ -9,39 +10,55 @@
 .rc-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sp-2);
+  min-block-size: var(--touch-target-min);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .rc-bar[hidden] {
   display: none;
 }
 
-.rc-label {
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--color-text-secondary);
+.rc-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--touch-target-min);
+  min-inline-size: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.rc-count {
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .rc-chevron {
-  font-size: 10px;
-  line-height: 1;
-  color: var(--color-text-tertiary);
+  margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+  .rc-toggle:hover {
+    color: var(--color-text);
+  }
 }
 
 .rc-state {
-  padding: var(--sp-3) var(--sp-6);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
+  justify-content: space-between;
+  border-top: var(--stroke-hairline) solid var(--color-divider);
+  padding-inline: var(--list-gutter);
+  background: var(--color-bg);
 }
 
 .rc-track {
   display: flex;
   gap: var(--sp-3);
   overflow-x: auto;
-  margin-block-start: var(--sp-2);
-  padding-bottom: var(--sp-1);
+  padding-block-end: var(--sp-3);
 }
 
 /* Holds the card and, beside (not inside) its button, the collect control. */
@@ -62,7 +79,7 @@
   flex-direction: column;
   inline-size: 100%;
   text-align: left;
-  background: var(--color-bg);
+  background: var(--color-surface);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   padding: var(--sp-3);
@@ -108,17 +125,11 @@
   }
 }
 
-.rc-sim {
+.rc-reason {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
   font-size: var(--font-size-meta);
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
-.rc-shared {
-  font-size: var(--font-size-meta);
-  color: var(--color-tag-text);
-  background: var(--color-tag-bg);
-  border: 1px solid var(--color-tag-border);
-  border-radius: var(--radius-sm);
-  padding: 0 var(--sp-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -96,7 +96,7 @@ describe('table notes', () => {
     render(<Editor noteId={TABLE_NOTE.id} initialMode="edit" />);
 
     expect(await screen.findByText(/table data could not be loaded/i)).toBeTruthy();
-    expect((screen.getByRole('button', { name: '+ Row' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add row' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.change(screen.getByDisplayValue('Table A'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

@@ -22,8 +22,17 @@
 }
 
 .ti-frontmatter-summary {
-  color: var(--color-text-tertiary, var(--color-text-secondary));
-  font-style: italic;
+  margin: var(--sp-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+/* Everything between the header and (on phones) the action bar. */
+.ti-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ── Two-pane body: fixed controls left, scrolling preview right ── */
@@ -46,6 +55,14 @@
 .ti-controls-pane {
   flex: 0 0 clamp(360px, 34%, 460px);
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The form scrolls; Preview and Import stay at the pane's foot. */
+.ti-controls-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -66,23 +83,6 @@
   color: var(--color-text-secondary);
 }
 
-.ti-field-row {
-  display: flex;
-  align-items: stretch;
-  gap: var(--sp-2);
-}
-
-.ti-field-row select,
-.ti-source-label {
-  flex: 1;
-  min-width: 0;
-  align-self: center;
-}
-
-.ti-field-row .btn {
-  flex-shrink: 0;
-}
-
 .ti-field input,
 .ti-field select,
 .ti-field textarea,
@@ -95,24 +95,10 @@
   padding: 9px 10px;
 }
 
-.ti-source {
-  min-height: 220px;
-  resize: vertical;
-  font-family: var(--font-mono);
-  line-height: 1.45;
-}
-
 .ti-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--sp-3);
-  margin-top: var(--sp-4);
-}
-
-.ti-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-5);
   margin-top: var(--sp-4);
 }
 
@@ -125,8 +111,13 @@
 }
 
 .ti-actions {
-  justify-content: flex-end;
-  margin-top: var(--sp-4);
+  flex: none;
+  padding-top: var(--sp-4);
+}
+
+.ti-actions .btn {
+  flex: 1 1 0;
+  min-block-size: var(--touch-target-min);
 }
 
 .ti-icon-btn {
@@ -142,9 +133,9 @@
   font-size: 0.9rem;
 }
 
-/* Root-level banners need horizontal insets now that the header is flush. */
-.ti-root > .ti-notice,
-.ti-root > .ti-error {
+/* Banners above the panes need insets of their own: the header is flush. */
+.ti-scroll > .ti-notice,
+.ti-scroll > .ti-error {
   margin: var(--sp-3) var(--sp-6) 0;
 }
 
@@ -272,37 +263,63 @@
   line-height: 1.45;
 }
 
+/* One column: form, then preview, scrolling under a flush header, with Preview and Import held
+   at the bottom (above the keyboard, which shrinks the page). One gutter and no boxes. */
 @media (max-width: 900px) {
-  .ti-root {
-    padding: var(--sp-4);
+  .ti-scroll {
     overflow-y: auto;
   }
 
+  .ti-scroll > :is(.ti-notice, .ti-error, .ti-recovery, .import-review-resume) {
+    margin-inline: var(--sp-4);
+  }
+
   .ti-body {
+    flex: none;
     flex-direction: column;
-    min-height: 0;
+    gap: var(--sp-5);
+    padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  }
+
+  .ti-panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
   }
 
   .ti-controls-pane {
     flex: none;
+  }
+
+  .ti-controls-scroll {
     overflow-y: visible;
   }
 
+  /* The action bar below already says what comes next. */
+  .ti-preview-pane:has(> .ti-preview-empty) {
+    display: none;
+  }
+
   .ti-preview-pane {
-    min-height: 60vh;
+    padding-block-start: var(--sp-4);
+    border-block-start: var(--stroke-hairline) solid var(--color-divider);
+  }
+
+  .ti-preview-scroll {
+    overflow-y: visible;
   }
 
   .ti-actions {
-    align-items: stretch;
-    flex-direction: column;
+    flex: none;
+    margin: 0;
+    padding: var(--sp-2) var(--sp-4);
+    border-block-start: var(--stroke-hairline) solid var(--color-divider);
+    background: var(--color-surface);
   }
 }
 
 /* ── Outline mode & new import panels ─────────────────────────────────────── */
-
-.ti-outline-options {
-  margin-top: var(--sp-2);
-}
 
 .ti-subpanel {
   border: 1px solid var(--color-divider);

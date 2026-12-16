@@ -4,9 +4,9 @@
 
 import { bodyWithoutChecklistItems, noteChecklistSummary } from '../../lib/checklistProgress';
 import { formatCompactListDate } from '../../lib/formatDate';
-import { withoutHiddenMarkup } from '../../lib/hiddenMarkup';
 import type { ListSortOrder } from '../../lib/listSortOrder';
-import { derivePreviewText, displayTitle, markdownToPlainPreview, noteListTitle } from '../../lib/utils';
+import { nextChecklistItemLine } from '../../lib/nextChecklistItem';
+import { derivePreviewText, displayTitle, noteListTitle } from '../../lib/utils';
 import type { NoteDto } from '../../types';
 import { noteIsTask, taskIsFinished } from '../noteboxNoteState';
 
@@ -45,12 +45,8 @@ export function noteRowText(note: NoteDto): NoteRowText {
   if (taskIsFinished(note)) return { secondLine: proseBesideChecklist(note), progress: null };
 
   const progress = `${checklist.done} of ${checklist.total} done`;
-  const nextItemMarkdown = checklist.next_open_item ?? '';
-  const nextItem = markdownToPlainPreview(withoutHiddenMarkup(nextItemMarkdown));
-  // An untitled note can take its title from this very item; saying it twice adds nothing.
-  const titleNamesNextItem = displayTitle('', '', nextItemMarkdown) === noteListTitle(note);
   return {
-    secondLine: nextItem && !titleNamesNextItem ? `Next · ${nextItem}` : proseBesideChecklist(note),
+    secondLine: nextChecklistItemLine(checklist.next_open_item, noteListTitle(note)) ?? proseBesideChecklist(note),
     progress,
   };
 }

@@ -18,6 +18,14 @@ describe('why a note belongs to its cluster', () => {
     expect(relations.get('trial-1')?.reasons).toContain('Followed by “Trial 2” in the book');
   });
 
+  it('leads with a link between the two, whichever of them holds it', () => {
+    const linked = describeGroupRelations(trials, {
+      ...result, link_edges: [{ source: 'trial-2', target: 'trial-1' }, { source: 'trial-3', target: 'trial-1' }, { source: 'trial-1', target: 'method-a' }],
+    }, noHiddenCategories);
+    expect(linked.get('trial-2')?.reasons[0]).toBe('Linked with “Trial 1”');
+    expect(linked.get('trial-1')?.reasons[0]).toBe('Linked with “Trial 2” and 1 more');
+  });
+
   it('only counts similarity inside the group, so a stronger link elsewhere is not the reason', () => {
     // trial-2 is most similar to method-a (0.95), which is in another cluster.
     expect(relations.get('trial-2')?.reasons.join(' ')).not.toContain('Method A');

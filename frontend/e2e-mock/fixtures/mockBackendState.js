@@ -33,6 +33,11 @@ export function createMockBackendState() {
     createdNoteIds: [],
     /** Every commit_text_import request, oldest first (importHandlers.js). */
     importCommitRequests: [],
+    /** Every export_pack spec and import_pack options, oldest first (packHandlers.js). */
+    packExports: [],
+    packImports: [],
+    /** The recovery copy of a paste: `{ saved_at, source_text }` (importHandlers.js). */
+    importRecoveryCopy: null,
     /** Set by a scenario to make the next commit stop part-way: `{ afterSavedCount }`. */
     importCommitFailure: null,
     /**

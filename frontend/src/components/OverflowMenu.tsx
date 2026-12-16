@@ -4,7 +4,8 @@
 // page headers that collapse their actions on narrow screens. Radio items (menuitemradio) and
 // labelled groups let a menu hold a single choice, e.g. the list sort control.
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { useBackLayer } from '../lib/backLayers';
 import { listenForOutsidePress } from '../lib/outsidePress';
@@ -28,6 +29,9 @@ export interface OverflowMenuItem {
   /** For items that toggle a panel: the panel's id and whether it is shown. */
   ariaControls?: string;
   ariaExpanded?: boolean;
+  /** The item has the pointer or focus (true) or lost it, or the menu closed (false): lets a
+   * destructive item mark what it would remove. */
+  onHighlightChange?: (highlighted: boolean) => void;
 }
 
 export interface OverflowMenuSeparator {
@@ -79,6 +83,9 @@ export interface OverflowMenuProps {
   className?: string;
   /** Which trigger edge the menu lines up with. */
   align?: 'start' | 'end';
+  /** Draws the open menu under <body>. For a menu inside a host that keeps key events from bubbling
+   * to the document (a table block in the note editor), which would leave it deaf to its own keys. */
+  portalled?: boolean;
 }
 
 const MENU_ITEM_ICON_SIZE = 18;
@@ -99,6 +106,7 @@ export function OverflowMenu({
   menuClassName,
   className,
   align = 'end',
+  portalled = false,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -112,10 +120,29 @@ export function OverflowMenu({
     align, maximumHeightPixels: OVERFLOW_MENU_MAXIMUM_HEIGHT_PIXELS,
   });
 
+  const menuContains = useCallback((target: Node | null) => (
+    Boolean(rootRef.current?.contains(target) || popoverRef.current?.contains(target))
+  ), []);
+
+  // An unmounted item gets neither mouseleave nor blur, so closing ends the highlight itself.
+  const highlightedItem = useRef<OverflowMenuItem | null>(null);
+  const setHighlightedItem = (item: OverflowMenuItem, highlighted: boolean) => {
+    // By key: callers rebuild their items on every render.
+    if (highlighted === (highlightedItem.current?.key === item.key)) return;
+    highlightedItem.current = highlighted ? item : null;
+    item.onHighlightChange?.(highlighted);
+  };
+  useEffect(() => {
+    if (open) return undefined;
+    highlightedItem.current?.onHighlightChange?.(false);
+    highlightedItem.current = null;
+    return undefined;
+  }, [open]);
+
   // Focus moves only when the menu opens, not whenever the listener effect below re-runs.
   useEffect(() => {
     if (!open) return;
-    rootRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
+    popoverRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
   }, [open]);
 
   // Android Back closes the open menu and nothing beneath it.
@@ -126,8 +153,6 @@ export function OverflowMenu({
 
   useEffect(() => {
     if (!open) return;
-    const root = rootRef.current;
-
     function closeAndRefocusTrigger() {
       setOpen(false);
       trigger.current?.focus({ preventScroll: true });
@@ -141,13 +166,13 @@ export function OverflowMenu({
       closeAndRefocusTrigger();
     }
 
-    const stopListeningForOutsidePress = listenForOutsidePress((target) => !root?.contains(target), () => setOpen(false));
+    const stopListeningForOutsidePress = listenForOutsidePress((target) => !menuContains(target), () => setOpen(false));
     document.addEventListener('keydown', closeOnEscape);
     return () => {
       stopListeningForOutsidePress();
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [open, trigger]);
+  }, [open, trigger, menuContains]);
 
   function selectItem(item: OverflowMenuItem | OverflowMenuRadioItem) {
     setOpen(false);
@@ -204,6 +229,12 @@ export function OverflowMenu({
         title={entry.title}
         aria-controls={entry.ariaControls}
         aria-expanded={entry.ariaExpanded}
+        {...(entry.onHighlightChange && {
+          onMouseEnter: () => setHighlightedItem(entry, true),
+          onMouseLeave: () => setHighlightedItem(entry, false),
+          onFocus: () => setHighlightedItem(entry, true),
+          onBlur: () => setHighlightedItem(entry, false),
+        })}
       >
         {entry.icon && <Icon name={entry.icon} size={MENU_ITEM_ICON_SIZE} />}
         <span className="overflow-menu-item-label">{entry.label}</span>
@@ -211,6 +242,30 @@ export function OverflowMenu({
       </button>
     );
   }
+
+  const popover = (
+    <div
+      ref={popoverRef}
+      style={popoverPosition}
+      id={menuId}
+      className={['overflow-menu-popover', 'overflow-menu-popover--anchored', menuClassName].filter(Boolean).join(' ')}
+      role="menu"
+      aria-label={menuAriaLabel}
+      onKeyDown={moveFocusWithKeys}
+      onBlur={(event) => {
+        if (!menuContains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      {items.map((entry) => entry.type === 'group'
+        ? (
+          <div key={entry.key} role="group" aria-labelledby={`${menuId}-${entry.key}`} className="overflow-menu-group">
+            <div id={`${menuId}-${entry.key}`} className="overflow-menu-group-label">{entry.label}</div>
+            {entry.items.map(renderGroupMember)}
+          </div>
+        )
+        : renderGroupMember(entry))}
+    </div>
+  );
 
   return (
     <div className={['overflow-menu', className].filter(Boolean).join(' ')} ref={rootRef}>
@@ -228,29 +283,7 @@ export function OverflowMenu({
       >
         {triggerContent ?? <Icon name="more_vert" size={DEFAULT_TRIGGER_ICON_SIZE} />}
       </button>
-      {open && (
-        <div
-          ref={popoverRef}
-          style={popoverPosition}
-          id={menuId}
-          className={['overflow-menu-popover', 'overflow-menu-popover--anchored', menuClassName].filter(Boolean).join(' ')}
-          role="menu"
-          aria-label={menuAriaLabel}
-          onKeyDown={moveFocusWithKeys}
-          onBlur={(event) => {
-            if (!rootRef.current?.contains(event.relatedTarget)) setOpen(false);
-          }}
-        >
-          {items.map((entry) => entry.type === 'group'
-            ? (
-              <div key={entry.key} role="group" aria-labelledby={`${menuId}-${entry.key}`} className="overflow-menu-group">
-                <div id={`${menuId}-${entry.key}`} className="overflow-menu-group-label">{entry.label}</div>
-                {entry.items.map(renderGroupMember)}
-              </div>
-            )
-            : renderGroupMember(entry))}
-        </div>
-      )}
+      {open && (portalled ? createPortal(popover, document.body) : popover)}
     </div>
   );
 }

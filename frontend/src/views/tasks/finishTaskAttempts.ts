@@ -3,8 +3,7 @@
 // task, until the finish succeeds: whichever control the writer uses next resumes it with the same
 // follow-up id and the same items (core refuses other counts) instead of creating a second one.
 //
-// In memory only: after an app restart an unfinished attempt is forgotten, and finishing the task
-// again creates a new follow-up beside the first.
+// In memory only. After a restart, interruptedFinish.ts finds the saved follow-up by its own record.
 
 import { api } from '../../lib/api';
 import { noteIdentity } from '../../lib/noteDescendants';

@@ -7,7 +7,7 @@
 //! warning instead of failing the open that tried to record into it. A file that cannot be read
 //! right now is an error instead, so a transient failure never erases the history.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
@@ -135,6 +135,21 @@ impl NoteOpenHistory {
                     .filter(|opened_at| now - **opened_at <= window)
                     .count()
             })
+    }
+
+    /// The lowercase ulids of notes opened at least `min_opens` times within `window` before
+    /// `now`: the Evergreen rule over the whole history.
+    pub fn note_ulids_opened_at_least(
+        &self,
+        min_opens: usize,
+        now: DateTime<Utc>,
+        window: Duration,
+    ) -> BTreeSet<String> {
+        self.notes
+            .keys()
+            .filter(|note_ulid| self.opens_within(note_ulid, now, window) >= min_opens)
+            .cloned()
+            .collect()
     }
 
     pub fn last_opened(&self, note_ulid: &str) -> Option<DateTime<Utc>> {

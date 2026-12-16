@@ -1,6 +1,5 @@
 import type { ImportLlmJobResult, LlmRouteStatus, TextImportLlmChunk } from '../../types';
 import { Icon } from '../../components/Icon';
-import { Toggle } from './ImportControls';
 import type { EditableImportItem } from './previewItemKeys';
 
 export type ChunkSide = 'deterministic' | 'ai';
@@ -58,7 +57,10 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
     <section className="ti-subpanel">
       <div className="ti-subpanel-header">
         <h4>AI-assisted splitting</h4>
-        <Toggle label="Enable" checked={enabled} onChange={onEnabledChange} />
+        <label className="ti-toggle">
+          <input type="checkbox" checked={enabled} onChange={(event) => onEnabledChange(event.target.checked)} />
+          <span>Enable</span>
+        </label>
       </div>
 
       {enabled && (

@@ -39,4 +39,19 @@ describe('highlightSegments', () => {
       { range: { byte_start: 3, byte_end: 400 } },
     ])).toEqual([{ text: body, isMatch: false }]);
   });
+
+  it('marks a differing word inside, and outside, the shared passage', () => {
+    const body = 'Turn 10° once, slowly.';
+    const segments = highlightSegments(
+      body, [{ range: byteRangeOf(body, 'Turn 10° once') }], [{ range: byteRangeOf(body, '10°') }, { range: byteRangeOf(body, 'slowly') }],
+    );
+    expect(segments).toEqual([
+      { text: 'Turn ', isMatch: true },
+      { text: '10°', isMatch: true, isDifference: true },
+      { text: ' once', isMatch: true },
+      { text: ', ', isMatch: false },
+      { text: 'slowly', isMatch: false, isDifference: true },
+      { text: '.', isMatch: false },
+    ]);
+  });
 });

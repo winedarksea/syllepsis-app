@@ -11,7 +11,7 @@ export function useNoteBackNavigation(
   /** The open note's place, so Back from a note followed out of it can return here. */
   readingTrailPosition: ReadingTrailPositionSource,
 ) {
-  useReadingTrailPosition(readingTrailPosition);
+  const returnedWithBack = useReadingTrailPosition(readingTrailPosition);
   const leaving = useRef(false);
 
   const handleBack = useCallback(async () => {
@@ -44,5 +44,5 @@ export function useNoteBackNavigation(
     if (!dismissTransientPanel()) void handleBack();
   }, 'page');
 
-  return { handleBack };
+  return { handleBack, returnedWithBack };
 }

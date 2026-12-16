@@ -311,6 +311,11 @@ pub struct Metadata {
     #[serde(skip_serializing_if = "TaskHandoff::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub handoff: TaskHandoff,
+    /// Every finish, handoff and reopening, oldest first. Never sent with a note (the completion
+    /// log has its own listing), so it is not in the client's type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
+    pub task_history: Vec<TaskHistoryEvent>,
     /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
     /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
     /// locked note means "unknown" and makes the sweep skip the whole book rather than guess.
@@ -365,6 +370,10 @@ pub use dates::{DateMetadata, FlexDate};
 #[path = "metadata_handoff.rs"]
 mod handoff;
 pub use handoff::{TaskContinuationRecord, TaskHandoff, TaskHandoffRecord};
+
+#[path = "metadata_task_history.rs"]
+mod task_history;
+pub use task_history::{TaskHistoryEvent, TaskHistoryEventKind};
 
 #[path = "metadata_origin.rs"]
 mod origin;

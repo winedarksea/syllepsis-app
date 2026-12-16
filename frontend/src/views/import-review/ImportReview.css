@@ -69,3 +69,20 @@
   gap: var(--sp-1);
   min-inline-size: 0;
 }
+
+/* A possible repeat's row: how the wording relates, then the other note. */
+.possible-repeat {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.possible-repeat__relation {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+.possible-repeat__origin {
+  color: var(--color-text-secondary);
+}

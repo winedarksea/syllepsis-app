@@ -51,6 +51,18 @@ describe('drafting from collected notes', () => {
     expect(creationSnapshotOf('draft')).toBeNull();
   });
 
+  it('lists imported sources apart from the writer’s own notes, with their page', async () => {
+    const source = { source_id: 'blauert', title: 'Blauert [1997]', kind: 'pdf', page_start: 12, page_end: 12 };
+    stubBook([
+      collectableNote('cues', 'Elevation cues', { metadata: { dates: {}, origin: { source } } } as unknown as Partial<NoteDto>),
+      collectableNote('method', 'Method'),
+    ]);
+    addCollectedEntry({ noteId: 'cues', origin: 'search' });
+    addCollectedEntry({ noteId: 'method', origin: 'graph' });
+    await draftFromCollectedNotes();
+    expect(draftedBody()).toBe('\n## My notes\n\n[Method](syllepsis://note/method)\n\n## Sources\n\n[Elevation cues](syllepsis://note/cues) (Blauert \\[1997\\], p. 12)');
+  });
+
   it('links the whole note when the heading repeats', async () => {
     stubBook([collectableNote('journal', 'Journal', { body: `${JOURNAL_BODY}\n\n## Trial 17\n\nAgain.` })]);
     addCollectedEntry({ noteId: 'journal', origin: 'search', passage: collectedPassage() });

@@ -73,27 +73,32 @@ function contextWindows(body: string, spans: MatchSpan[], contextCharacters: num
   return windows;
 }
 
-function excerptOf(body: string, spans: MatchSpan[], [start, end]: MatchSpan): BodyExcerpt {
+function excerptOf(body: string, spans: MatchSpan[], [start, end]: MatchSpan, differenceSpans: MatchSpan[] = []): BodyExcerpt {
   return {
-    segments: segmentsWithin(body, spans, start, end),
+    segments: segmentsWithin(body, spans, start, end, differenceSpans),
     startsMidBody: start > 0,
     endsMidBody: end < body.length,
   };
 }
 
-/** One side's excerpts: its matched passages in context, or its opening when none resolves. */
-export function sideExcerpts(body: string, passages: HighlightedPassage[]): SideExcerpts {
+/** One side's excerpts: its matched passages and differing words in context, or its opening when
+ * none resolves. */
+export function sideExcerpts(
+  body: string, passages: HighlightedPassage[], differences: HighlightedPassage[] = [],
+): SideExcerpts {
   if (body.trim() === '') return { excerpts: [], showsMatches: false, omittedMatchCount: 0 };
   const spans = mergedMatchSpans(body, passages);
-  if (spans.length === 0) {
+  const differenceSpans = mergedMatchSpans(body, differences);
+  const shownSpans = mergedMatchSpans(body, [...passages, ...differences]);
+  if (shownSpans.length === 0) {
     const openingEnd = snapEndToWordBoundary(body, Math.min(body.length, OPENING_EXCERPT_CHARACTERS), 0);
     return { excerpts: [excerptOf(body, [], [0, openingEnd])], showsMatches: false, omittedMatchCount: 0 };
   }
-  const windows = contextWindows(body, spans, EXCERPT_CONTEXT_CHARACTERS);
+  const windows = contextWindows(body, shownSpans, EXCERPT_CONTEXT_CHARACTERS);
   const shownWindows = windows.slice(0, MAX_EXCERPTS_PER_SIDE);
   const lastShownEnd = shownWindows[shownWindows.length - 1][1];
   return {
-    excerpts: shownWindows.map((window) => excerptOf(body, spans, window)),
+    excerpts: shownWindows.map((window) => excerptOf(body, spans, window, differenceSpans)),
     showsMatches: true,
     omittedMatchCount: spans.filter(([spanStart]) => spanStart >= lastShownEnd).length,
   };

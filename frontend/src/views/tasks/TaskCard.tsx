@@ -11,6 +11,7 @@ import type { NoteStatus, TaskEntry } from '../../types';
 import { TaskChecklistButton } from './TaskChecklistButton';
 import { TaskHandoffLines } from './TaskHandoffLines';
 import { TaskMetaLine } from './TaskMetaLine';
+import { TaskNextItemLine } from './TaskNextItemLine';
 import { TaskMoveSheet } from './TaskMoveSheet';
 import { TaskStatusMenu } from './TaskStatusMenu';
 import {
@@ -64,6 +65,7 @@ export function TaskCard({
       )}
       <button type="button" className="task-card__open" onClick={onOpen}>
         <span className="task-card__title">{title}</span>
+        <TaskNextItemLine task={task} />
         <TaskMetaLine task={task} today={today} hiddenCategoryNames={hiddenCategoryNames} />
       </button>
       <div className="task-card__actions">

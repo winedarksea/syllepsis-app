@@ -45,6 +45,7 @@ mod import_duplicates;
 
 #[path = "search_cache_import_repeats.rs"]
 mod import_repeats;
+pub use import_repeats::RepeatedNotePair;
 
 use notebox_badges::NoteboxBadgeIndex;
 

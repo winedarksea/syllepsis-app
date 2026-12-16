@@ -3,7 +3,8 @@
 // and Done with nothing left open, goes straight to the caller's usual write (one click).
 // "Finish with follow-up…" opens the dialog on purpose, also for a fully checked or done task whose
 // follow-up holds only new work. A finish that saved its follow-up but not the task is resumed by
-// the next one of either kind (finishTaskAttempts.ts), never started over or bypassed.
+// the next one of either kind (finishTaskAttempts.ts), never started over or bypassed; after a
+// restart the saved follow-up itself says so (interruptedFinish.ts).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
@@ -22,6 +23,7 @@ import {
   findAttemptedFollowUp, forgetAttempt, sendFinishAttempt, unfinishedAttemptFor, UnfinishedFollowUpError,
   type AttemptedFollowUp,
 } from './finishTaskAttempts';
+import { findInterruptedFinish } from './interruptedFinish';
 import { ResumeFollowUpDialog } from './ResumeFollowUpDialog';
 import { taskDisplayTitle } from './taskModel';
 
@@ -57,7 +59,7 @@ export interface FinishTaskFlowOptions {
 interface PendingFinish {
   subject: FinishTaskSubject;
   openItems: string[];
-  /** Items already checked off, for the preview's summary. */
+  /** Items already checked off, for the dialog's summary. */
   completedCount: number;
   /** Fixed for the dialog's life; an attempt that may have saved keeps it beyond that. */
   followUpUlid: string;
@@ -91,13 +93,13 @@ async function storedBodyOf(noteId: string): Promise<string | null> {
 }
 
 /** Open items that `carriedItems` did not take, counting identical ones apiece (as core does). */
-function leftBehindCount(openItems: readonly string[], carriedItems: readonly string[]): number {
+function leftBehindItems(openItems: readonly string[], carriedItems: readonly string[]): string[] {
   const leftBehind = [...openItems];
   for (const carried of carriedItems) {
     const index = leftBehind.indexOf(carried);
     if (index >= 0) leftBehind.splice(index, 1);
   }
-  return leftBehind.length;
+  return leftBehind;
 }
 
 function newPendingFinish(subject: FinishTaskSubject, body: string): PendingFinish {
@@ -130,7 +132,15 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
   });
 
   const openDialog = useCallback(
-    (subject: FinishTaskSubject, body: string) => setPendingFinish(newPendingFinish(subject, body)),
+    async (subject: FinishTaskSubject, body: string) => {
+      const interrupted = await findInterruptedFinish(subject.noteId);
+      setPendingFinish({
+        ...newPendingFinish(subject, body),
+        ...(interrupted && {
+          followUpUlid: interrupted.request.follow_up_ulid, unfinished: { ...interrupted, error: null },
+        }),
+      });
+    },
     [],
   );
 
@@ -175,7 +185,7 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
       await optionsRef.current.applyStatus(subject.noteId, status);
       return;
     }
-    openDialog(subject, body);
+    await openDialog(subject, body);
   }, [openDialog, resumeUnfinishedAttempt]);
 
   const requestFinishWithFollowUp = useCallback(async (subject: FinishTaskSubject) => {
@@ -186,7 +196,7 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
         return;
       }
       if (await resumeUnfinishedAttempt(subject, body)) return;
-      openDialog(subject, body);
+      await openDialog(subject, body);
     } catch (error) {
       showErrorToast(error, `Could not read ${subject.title} to prepare a follow-up`);
     }
@@ -248,8 +258,7 @@ export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWit
       subject={subject}
       request={unfinished.request}
       followUp={unfinished.followUp}
-      completedCount={completedCount}
-      leftBehindCount={leftBehindCount(openItems, unfinished.request.carried_items)}
+      leftBehindItems={leftBehindItems(openItems, unfinished.request.carried_items)}
       error={unfinished.error}
       onClose={closeDialog}
       onOpenFollowUp={(noteId) => {

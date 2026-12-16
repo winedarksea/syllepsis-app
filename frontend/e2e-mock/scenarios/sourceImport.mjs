@@ -41,14 +41,14 @@ export default {
     await step('import-as-source', async () => {
       await navigate('Note Import');
       await expectViewRendered('Note Import', pageHeaderTitled('Note Import'));
-      await page.locator('.ti-field-row select').selectOption('pdf-import');
+      await page.getByRole('combobox', { name: 'Import from' }).selectOption('pdf-import');
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await page.getByRole('button', { name: 'Choose PDF import' }).click();
       await page.locator('.ti-preview-item').first().waitFor({ state: 'visible' });
       const pageLabels = await page.locator('.ti-item-pages').allInnerTexts();
       check('preview: items show their pages', pageLabels.includes('p. 12') && pageLabels.includes('pp. 12–13'), pageLabels.join(', '));
 
-      await page.getByRole('checkbox', { name: 'Import as source' }).check();
+      await page.getByRole('button', { name: 'External source' }).click();
       const titleField = page.getByLabel('Source title');
       check('import: title prefilled from the file', (await titleField.inputValue()) === 'chen-2024-localization', await titleField.inputValue());
       check('import: kind prefilled as PDF', (await page.getByLabel('Kind').inputValue()) === 'pdf');
@@ -209,15 +209,15 @@ export default {
       await page.getByRole('button', { name: 'Choose PDF import' }).click();
       await page.getByRole('button', { name: `Import ${IMPORTED_SECTION_COUNT} notes` }).and(page.locator(':enabled')).waitFor({ state: 'visible' });
       await page.getByLabel('Source title').fill(LONG_SOURCE_TITLE);
-      const keepBox = page.getByRole('checkbox', { name: 'Keep all as reference' });
-      check('reference: off until chosen', !(await keepBox.isChecked()));
-      await keepBox.check();
+      const keepSwitch = page.getByRole('switch', { name: 'Keep all as reference' });
+      check('reference: off until chosen', !(await keepSwitch.isChecked()));
+      await keepSwitch.click();
       check('reference: says what will happen', await page.getByText(`${IMPORTED_SECTION_COUNT} notes will stay outside the manuscript.`).isVisible());
-      await keepBox.scrollIntoViewIfNeeded();
+      await keepSwitch.scrollIntoViewIfNeeded();
       await shot('keep-as-reference');
       const placementSelect = page.getByRole('combobox', { name: 'Placement', exact: true });
       await placementSelect.selectOption('after_note');
-      check('reference: unavailable with a placement', await keepBox.isDisabled() && !(await keepBox.isChecked()));
+      check('reference: unavailable with a placement', await keepSwitch.isDisabled() && !(await keepSwitch.isChecked()));
       await shot('keep-as-reference-unavailable');
       await placementSelect.selectOption('unsorted');
       await page.getByRole('button', { name: `Import ${IMPORTED_SECTION_COUNT} notes` }).click();

@@ -21,10 +21,12 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // external-change event.
   'note_editing_finished',
   'note_embedding_details', 'note_load_issues', 'note_neighbors', 'note_sync_activity',
-  'note_unlock_effective_at', 'notebox_badges', 'notebox_orphans', 'operational_activity_summary', 'overlap_candidates',
+  'note_unlock_effective_at', 'notebox_badges', 'notebox_often_opened', 'notebox_orphans', 'operational_activity_summary', 'overlap_candidates',
   'pending_mass_deletion_refusals', 'placement_suggestions', 'placement_targets',
   'platform_books_folder', 'policy_overview', 'prepare_merge', 'preview_note_placement',
-  'preview_note_removal', 'preview_pack', 'preview_plugin_import', 'preview_text_import',
+  'preview_note_removal', 'preview_pack', 'preview_pack_export', 'preview_plugin_import', 'preview_text_import',
+  // The recovery copy of a paste is device-local app data, not part of the book.
+  'read_import_recovery_copy', 'save_import_recovery_copy', 'delete_import_recovery_copy',
   'read_drawing_svg', 'read_pack_manifest', 'read_table_data', 'read_text_import_file',
   // Writes only the device-local open history (app data dir), never the book; counting it would
   // make every note open refetch the held list views.

@@ -9,7 +9,7 @@ import { checklistProgress, openChecklistItemTexts } from '../checklist.js';
 import { FOLLOW_UP_FAULTS } from '../followUpFaults.js';
 import { noteIdTitleSlug } from '../noteFactory.js';
 import { newBlankNote } from './noteHandlers.js';
-import { applyWorkflowStatusChange } from './taskHandlers.js';
+import { applyWorkflowStatusChange, withTaskEvent } from './taskHandlers.js';
 
 // core FOLLOW_UP_LINK_BACK_PREFIX and the follow-up's checkbox.
 const FOLLOW_UP_LINK_BACK_PREFIX = 'Follow-up to ';
@@ -44,9 +44,9 @@ function refuseItemsNoLongerOpen(original, carriedItems) {
 }
 
 /** core handoff_record_for_original: copied and new counts are the saved follow-up's own. */
-function handoffRecord(original, followUp, carriedItems, newItems, todayDate) {
+function handoffRecord(original, followUp, carriedItems, newItems, todayDate, linksSavedOnly) {
   const { copied_count, new_count } = followUp.metadata.handoff.continues;
-  if (carriedItems.length !== copied_count || newItems.length !== new_count) {
+  if (!linksSavedOnly && (carriedItems.length !== copied_count || newItems.length !== new_count)) {
     throw new Error('conflict: the follow-up was already saved with different items, so the task was left open; open the follow-up to change it, then mark the task done');
   }
   const leftBehind = openChecklistItemTexts(original.body);
@@ -93,6 +93,8 @@ function finishTaskWithFollowUp(state, request) {
     if (!followUp.body.includes(buildNoteLinkUrl(original.id))) {
       throw new Error('the follow-up id already belongs to a note that is not a follow-up of this task');
     }
+  } else if (request.links_saved_follow_up_only) {
+    throw new Error('the saved follow-up is gone; nothing was changed');
   } else {
     followUp = newFollowUpNote(request, original, ulid, carriedItems, newItems);
     if (state.consumeInjectedFault(FOLLOW_UP_FAULTS.createFollowUp)) throw new Error('mock: the follow-up could not be saved');
@@ -106,19 +108,40 @@ function finishTaskWithFollowUp(state, request) {
   const recordOwed = followUp.metadata.handoff?.continues?.original_id === original.id
     && !records.some((record) => record.follow_up_id === followUp.id);
   if (original.metadata.status !== 'done' || recordOwed) {
-    const handoff = recordOwed
-      ? { ...original.metadata.handoff, handed_off_to: [...records, handoffRecord(original, followUp, carriedItems, newItems, request.today_date)] }
-      : original.metadata.handoff;
+    const closed = applyWorkflowStatusChange(original.metadata, 'done', request.today_date);
+    const record = recordOwed
+      && handoffRecord(original, followUp, carriedItems, newItems, request.today_date, request.links_saved_follow_up_only);
+    const metadata = record
+      ? withTaskEvent(
+        { ...closed, handoff: { ...closed.handoff, handed_off_to: [...records, record] } },
+        { event: 'handed_off', on: request.today_date, follow_up_id: followUp.id },
+      )
+      : closed;
     if (state.consumeInjectedFault(FOLLOW_UP_FAULTS.closeOriginal)) {
       throw new Error('the follow-up was saved, but the task could not be marked done (mock fault); try again to finish it');
     }
-    state.storeNote({ ...original, metadata: applyWorkflowStatusChange({ ...original.metadata, handoff }, 'done', request.today_date) });
+    state.storeNote({ ...original, metadata });
   }
   return { original: state.noteById(original.id), follow_up: followUp, reused_existing_follow_up: reused };
 }
 
+/** core tasks::unfinished_follow_up: a saved follow-up its original does not record. */
+function findUnfinishedFollowUp(state, originalId) {
+  const recorded = state.noteById(originalId).metadata.handoff?.handed_off_to ?? [];
+  const followUp = state.liveNotes().find((note) => note.metadata.handoff?.continues?.original_id === originalId
+    && !recorded.some((record) => record.follow_up_id === note.id));
+  if (!followUp) return null;
+  const items = openChecklistItemTexts(followUp.body);
+  const { copied_count } = followUp.metadata.handoff.continues;
+  return {
+    follow_up_id: followUp.id, title: followUp.title, categories: followUp.categories, pin_locked: false,
+    carried_items: items.slice(0, copied_count), new_items: items.slice(copied_count),
+  };
+}
+
 export function followUpHandlers(state) {
   return {
+    find_unfinished_follow_up: ({ originalId }) => findUnfinishedFollowUp(state, originalId),
     finish_task_with_follow_up: ({ request }) => finishTaskWithFollowUp(state, request),
   };
 }

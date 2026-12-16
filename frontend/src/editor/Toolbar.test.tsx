@@ -7,6 +7,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
+import { $isListNode, ListItemNode, ListNode } from '@lexical/list';
 import { Toolbar } from './Toolbar';
 import { $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 
@@ -203,17 +204,49 @@ describe('Toolbar compact formatting', () => {
       fireEvent.click(insertTrigger); // jsdom does not synthesize the native button click from Enter
     });
     await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
-    const imageItem = screen.getByTitle('Insert image');
-    expect(document.activeElement).toBe(imageItem);
+    const firstItem = screen.getByRole('button', { name: /^Link to existing note/ });
+    expect(document.activeElement).toBe(firstItem);
     const clozeItem = screen.getByTitle('Cloze deletion for flashcards');
     await act(async () => {
-      fireEvent.keyDown(imageItem, { key: 'Tab' });
+      fireEvent.keyDown(firstItem, { key: 'Tab' });
       clozeItem.focus(); // jsdom does not move focus for the native Tab default action
       fireEvent.keyDown(clozeItem, { key: 'Enter' });
       fireEvent.click(clozeItem);
     });
     const insertedText = editor.getEditorState().read(() => $getRoot().getTextContent());
     expect(insertedText).toBe('||text|| text');
+  });
+
+  it('offers Extract selection in Insert only while text is selected, and keeps a line when it becomes a checklist item', async () => {
+    const extract = vi.fn();
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-extract-test', nodes: [ListNode, ListItemNode], onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact extractSelection={{ key: 'extract', label: 'Extract selection', onSelect: extract }} newLinkedNoteDisabledReason="A locked note cannot take a new link" />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const editor = editorHolder.editor!;
+    const selectCharacters = (start: number, end: number) => act(async () => {
+      editor.update(() => { $getRoot().getAllTextNodes()[0].select(start, end); });
+    });
+    await act(async () => {
+      editor.update(() => { $getRoot().clear().append($createParagraphNode().append($createTextNode('Buy chain oil'))); });
+    });
+    await selectCharacters(0, 3);
+    fireEvent.click(screen.getByTitle('Insert'));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New linked note' }).disabled).toBe(true);
+    expect(screen.getByText('A locked note cannot take a new link')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Extract selection' }));
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    await selectCharacters(3, 3);
+    fireEvent.click(screen.getByTitle('Insert'));
+    expect(screen.queryByRole('button', { name: 'Extract selection' })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert checklist' })); });
+    editor.getEditorState().read(() => {
+      expect($isListNode($getRoot().getFirstChild())).toBe(true);
+      expect($getRoot().getTextContent()).toBe('[ ] Buy chain oil');
+    });
   });
 
   it('restores the selected range after the asynchronous image picker returns', async () => {

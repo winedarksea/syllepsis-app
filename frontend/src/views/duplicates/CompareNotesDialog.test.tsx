@@ -1,16 +1,18 @@
-// Compare notes: any two notes, or a repeat with its match; flag a question, or preview a merge
-// and come back.
+// Compare notes: what differs between two notes; flag a question, link them, or preview a merge and
+// come back.
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unlockedNote } from '../../editor/editorTestFixtures';
-import type { CreateOpenQuestionRequest, MergeNotesRequest, NoteDto, OverlapCandidate } from '../../types';
+import type { CreateOpenQuestionRequest, MergeNotesRequest, NoteDto, OverlapCandidate, WordingComparison } from '../../types';
 import { CompareNotesDialog } from './CompareNotesDialog';
-import { NO_MATCHING_NOTE_MESSAGE, type ComparisonTarget } from './comparedNotes';
+import type { ComparisonTarget } from './comparedNotes';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   overlapCandidates: vi.fn<(id: string) => Promise<OverlapCandidate[]>>(),
+  compareNoteWording: vi.fn<(firstId: string, secondId: string) => Promise<WordingComparison | null>>(),
+  linkDuplicatePair: vi.fn<(fromId: string, toId: string) => Promise<NoteDto>>(),
   listOpenQuestions: vi.fn(async () => []),
   createOpenQuestion: vi.fn<(request: CreateOpenQuestionRequest) => Promise<unknown>>(),
 }));
@@ -49,14 +51,15 @@ beforeEach(() => {
   };
   mocks.getNote.mockImplementation(async (id) => notesById[id]);
   mocks.overlapCandidates.mockResolvedValue([]);
+  mocks.compareNoteWording.mockResolvedValue(null);
   mocks.createOpenQuestion.mockResolvedValue({});
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-const TWO_NOTES: ComparisonTarget = { kind: 'two_notes', firstNoteId: 'setup', secondNoteId: 'bench' };
+const TWO_NOTES: ComparisonTarget = { firstNoteId: 'setup', secondNoteId: 'bench' };
 function renderDialog(target: ComparisonTarget = TWO_NOTES) {
   const onClose = vi.fn();
-  render(<CompareNotesDialog target={target} onMerged={vi.fn()} onClose={onClose} />);
+  render(<CompareNotesDialog target={target} onLinked={vi.fn()} onMerged={vi.fn()} onClose={onClose} />);
   return onClose;
 }
 const questionField = () => screen.findByRole('textbox', { name: 'Question for review' });
@@ -75,24 +78,28 @@ describe('CompareNotesDialog', () => {
     });
   });
 
-  it('finds the note a repeat repeats, passing over one that is only contained in it', async () => {
-    mocks.overlapCandidates.mockResolvedValue([
-      overlapWith('fragment', { direction: 'candidate_in_query', score: 1 }), overlapWith('bench'),
-    ]);
-    renderDialog({ kind: 'repeat_and_match', repeatNoteId: 'setup' });
-    expect(await screen.findByRole('region', { name: 'Bench log' })).toBeTruthy();
-    expect(mocks.overlapCandidates).toHaveBeenCalledWith('setup');
-  });
-
-  it('says so when the repeated note is no longer found', async () => {
-    renderDialog({ kind: 'repeat_and_match', repeatNoteId: 'setup' });
-    expect((await screen.findByRole('alert')).textContent).toContain(NO_MATCHING_NOTE_MESSAGE.slice(0, 40));
+  it('names the number that differs, marks it in both notes, and links them on request', async () => {
+    notesById.setup = unlockedNote({ id: 'setup', title: 'Setup notes', body: 'Turn 10 degrees.' });
+    notesById.bench = unlockedNote({ id: 'bench', title: 'Bench log', body: 'Turn 20 degrees slowly.' });
+    const valueRange = { byte_start: 5, byte_end: 7 };
+    mocks.compareNoteWording.mockResolvedValue({
+      relation: 'different_values',
+      differences: [{ own_text: '10', other_text: '20', own_range: valueRange, other_range: valueRange, is_value: true }],
+    });
+    mocks.linkDuplicatePair.mockResolvedValue(notesById.setup);
+    renderDialog();
+    expect(await screen.findByText(/^Different values/)).toBeTruthy();
+    expect([...document.querySelectorAll('.dr-body .wording-difference')].map((mark) => mark.textContent)).toEqual(['10', '20']);
+    fireEvent.click(screen.getByRole('button', { name: 'Link notes' }));
+    expect(await screen.findByRole('button', { name: 'Linked' })).toBeTruthy();
+    // The shorter note gets the "See also"; nothing is trashed and the dialog stays.
+    expect(mocks.linkDuplicatePair).toHaveBeenCalledWith('setup', 'bench');
   });
 
   it('keeps the typed question through a cancelled merge preview', async () => {
     renderDialog();
     fireEvent.change(await questionField(), { target: { value: 'Which one holds?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview a merge…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview merge…' }));
     expect(screen.getByText('target setup sources bench')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel merge' }));
     expect((await questionField() as HTMLTextAreaElement).value).toBe('Which one holds?');
@@ -105,6 +112,6 @@ describe('CompareNotesDialog', () => {
     expect(screen.queryByText('ciphertext')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect((screen.getByRole('button', { name: 'Flag for review' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Preview a merge…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Preview merge…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

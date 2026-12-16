@@ -123,3 +123,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Under "New linked note": what it does, or why it cannot. */
+.editor-toolbar-menu-hint {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline: var(--sp-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}

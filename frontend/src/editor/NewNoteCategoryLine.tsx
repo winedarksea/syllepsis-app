@@ -2,7 +2,8 @@
 // without opening Details (which phones keep closed). Once the starting category is gone the line
 // says where the note will be and offers to put it back. Saved with the note like any field edit.
 
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { CategoryCombobox } from '../components/CategoryCombobox';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import { categoriesStillHiding, describeWhereNoteIsListed } from '../lib/categoryCaptures';
@@ -15,6 +16,8 @@ interface Props {
   note: NoteDto;
   /** The category page the note was started from. */
   capturedInCategory: string;
+  /** Existing category names to offer. */
+  categoryNames: readonly string[];
   onChange: (next: NoteDto) => void;
 }
 
@@ -23,7 +26,8 @@ function keepFocusWhereItIs(event: MouseEvent) {
   event.preventDefault();
 }
 
-export function NewNoteCategoryLine({ note, capturedInCategory, onChange }: Props) {
+export function NewNoteCategoryLine({ note, capturedInCategory, categoryNames, onChange }: Props) {
+  const [addingCategory, setAddingCategory] = useState(false);
   const lineRef = useRef<HTMLDivElement>(null);
   const stillInCategory = note.categories.includes(capturedInCategory);
 
@@ -66,6 +70,23 @@ export function NewNoteCategoryLine({ note, capturedInCategory, onChange }: Prop
           onClick={() => onChange({ ...note, categories: [...note.categories, capturedInCategory] })}
         >
           Add back
+        </button>
+      )}
+      {addingCategory ? (
+        <CategoryCombobox
+          className="new-note-categories__add"
+          categories={categoryNames}
+          excluded={note.categories}
+          ariaLabel="Add a category to this note"
+          placeholder="Add category"
+          onChoose={(name) => {
+            setAddingCategory(false);
+            onChange({ ...note, categories: [...note.categories, name] });
+          }}
+        />
+      ) : (
+        <button type="button" className="btn btn--ghost btn--sm new-note-categories__add" onClick={() => setAddingCategory(true)}>
+          + Category
         </button>
       )}
     </div>

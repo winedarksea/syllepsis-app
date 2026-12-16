@@ -38,3 +38,5 @@
 .editor-container .new-note-categories__destination:empty {
   position: absolute;
 }
+
+.new-note-categories__add { margin-inline-start: auto; }

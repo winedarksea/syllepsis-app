@@ -29,6 +29,10 @@ export interface CreateNoteAndOpenEditorOptions {
   keepWhenUntouched?: boolean;
   /** Where in the body the caret goes; the end unless told. */
   caretAt?: BodyCaretPosition;
+  /** The note it is started from, so a tap there never shares another note's creation. */
+  linkedFromNoteId?: string;
+  /** Runs once the note exists and before it opens; false keeps the writer where they are. */
+  beforeOpening?: (created: NoteDto) => Promise<boolean>;
 }
 
 const NEW_DRAWING_TITLE = 'Drawing';
@@ -39,6 +43,7 @@ let creationQueueTail: Promise<unknown> = Promise.resolve();
 
 function runQueuedCreation(
   requestKey: string, createNote: () => Promise<NoteDto>, caretAt: BodyCaretPosition = 'end',
+  beforeOpening?: (created: NoteDto) => Promise<boolean>,
 ): Promise<NoteDto> {
   const pending = pendingCreationsByRequestKey.get(requestKey);
   if (pending) return pending;
@@ -48,10 +53,12 @@ function runQueuedCreation(
   const creation = creationQueueTail
     .catch(() => undefined)
     .then(() => createNote())
-    .then((note) => {
+    .then(async (note) => {
+      const requestedBookIsOpen = () => (useStore.getState().book?.path ?? null) === bookPathAtRequest;
+      if (beforeOpening && requestedBookIsOpen() && !(await beforeOpening(note))) return note;
       // The book was closed or switched meanwhile: the note exists in the old book, but opening
       // its id now would point the editor at the wrong book.
-      if ((useStore.getState().book?.path ?? null) === bookPathAtRequest) {
+      if (requestedBookIsOpen()) {
         useStore.getState().openEditor(note.id, 'edit', { focusBody: caretAt });
       }
       return note;
@@ -66,9 +73,12 @@ export function createNoteAndOpenEditor(
   type: ObjectType = 'note',
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
-  const { classification, category, body, title = '', keepWhenUntouched = false, caretAt } = options;
+  const {
+    classification, category, body, title = '', keepWhenUntouched = false, caretAt, linkedFromNoteId, beforeOpening,
+  } = options;
   const requestKey = `note:${JSON.stringify([
     type, classification ?? null, category ?? null, body ?? null, title, keepWhenUntouched, caretAt ?? null,
+    linkedFromNoteId ?? null,
   ])}`;
   return runQueuedCreation(requestKey, async () => {
     // Everything goes with the one create call: a second write could fail and leave a stray note.
@@ -84,7 +94,7 @@ export function createNoteAndOpenEditor(
     if (!keepWhenUntouched) recordNewNoteCreationSnapshot(created);
     if (category) recordCategoryCapture(created.id, category);
     return created;
-  }, caretAt);
+  }, caretAt, beforeOpening);
 }
 
 export function createDrawingAndOpenEditor(): Promise<NoteDto> {

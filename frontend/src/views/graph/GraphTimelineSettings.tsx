@@ -1,9 +1,9 @@
 // Timeline options in the graph settings sheet: which dates place a note, how ticks aggregate, the
 // colour key, and which marks get titles.
 
+import { SwitchRow } from '../../components/SwitchRow';
 import { useStore } from '../../lib/store';
 import type { TimelineDateField, TimelineGranularity } from '../../types';
-import { GraphSwitchRow } from './GraphSwitchRow';
 
 const DATE_FIELDS: { id: TimelineDateField; label: string }[] = [
   { id: 'created', label: 'created' },
@@ -101,12 +101,12 @@ export function GraphTimelineSettings() {
       </section>
 
       <section className="gv-settings-section">
-        <GraphSwitchRow
+        <SwitchRow
           label="Prior relationships"
           checked={store.showTimelinePriorRelationships}
           onChange={store.setShowTimelinePriorRelationships}
         />
-        <GraphSwitchRow
+        <SwitchRow
           label="Show all titles"
           checked={store.showAllTimelineTitles}
           onChange={store.setShowAllTimelineTitles}

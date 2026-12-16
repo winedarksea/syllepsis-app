@@ -37,6 +37,7 @@ pub mod shingles;
 pub mod snippet;
 pub mod sqlite_index;
 pub mod stopwords;
+pub mod wording_difference;
 
 pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;

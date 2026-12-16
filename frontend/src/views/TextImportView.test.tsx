@@ -7,6 +7,7 @@ import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/imp
 import { keySuggestionsByItem, toEditableImportItems } from './text-import/previewItemKeys';
 import { assembleImportCommitItems, savedCommitEntriesFor } from './text-import/assembleImportCommitItems';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { stubInMemoryLocalStorage } from '../lib/localStorageTestStub';
 import { useStore } from '../lib/store';
 import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
 import type { TextImportPreviewItem } from '../types';
@@ -15,7 +16,6 @@ import {
   job,
   preview,
   previewItem,
-  stubInMemoryLocalStorage,
   stubTextImportApiDefaults,
 } from './text-import/textImportTestFixtures';
 import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
@@ -37,6 +37,7 @@ const apiMocks = vi.hoisted(() => ({
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
   importBatches: vi.fn(),
+  readImportRecoveryCopy: vi.fn(),
   readTextImportFile: vi.fn(),
 }));
 
@@ -320,7 +321,7 @@ describe('TextImportView', () => {
     expect(screen.getByDisplayValue('Delta')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(false);
     // The remainder must join the saved notes, so their provenance cannot change before the retry.
-    expect(screen.getByRole('checkbox', { name: 'Import as source' }).matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'My writing' }).matches(':disabled')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));

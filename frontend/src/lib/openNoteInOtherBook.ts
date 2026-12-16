@@ -6,8 +6,7 @@
 // Queued checklist ticks (views/tasks/checklistTickQueue.ts) must land first for the same reason.
 // This is the same save-before-switch guarantee Workspace.handleSwitchBook gives.
 
-import { awaitAllPendingNoteSaves } from '../editor/serializedSave';
-import { awaitAllPendingChecklistTicks } from '../views/tasks/checklistTickQueue';
+import { awaitAllPendingBookWrites } from './pendingBookWrites';
 import { openBookAtPathWithNotices } from './openBookAtPath';
 import { useStore } from './store';
 import { showErrorToast, showToast } from './toastStore';
@@ -28,8 +27,7 @@ export async function openNoteInOtherBook(target: OtherBookNoteTarget): Promise<
   if (otherBookOpenInFlight) return false;
   otherBookOpenInFlight = true;
   try {
-    await awaitAllPendingChecklistTicks();
-    if (!(await awaitAllPendingNoteSaves())) {
+    if (!(await awaitAllPendingBookWrites())) {
       // The failed save's editor already kept the typed text for recovery in this book.
       showToast({ kind: 'error', message: `A note could not be saved, so ${target.bookName} was not opened` });
       return false;

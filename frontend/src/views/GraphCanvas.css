@@ -84,6 +84,29 @@
   pointer-events: none;
 }
 
+.gv-semantic-edges .gv-semantic-edge--dashed {
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+/* Lines and dimming use stroke-opacity and fill-opacity, never opacity: the WebView blends every
+   element with an opacity as its own layer, and thousands of them took over 20 s a frame on a
+   low-end phone. */
+
+/* Written by the writer, so the strongest line on the map. */
+.gv-link-edge {
+  stroke: var(--color-text);
+  stroke-width: var(--stroke-graph);
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-opacity: 0.72;
+  pointer-events: none;
+}
+
+.gv-link-edge--dimmed {
+  stroke-opacity: 0.16;
+}
+
 .gv-edge-casing {
   stroke: var(--color-bg);
   stroke-width: calc(var(--stroke-graph) + var(--weave-gap));
@@ -94,12 +117,12 @@
   stroke: var(--color-accent);
   stroke-width: var(--stroke-graph-active);
   stroke-linecap: round;
-  opacity: 0.78;
+  stroke-opacity: 0.78;
 }
 
 /* Unrelated to the selection (graph/GraphEdges). */
 .gv-prior-edge--dimmed {
-  opacity: 0.18;
+  stroke-opacity: 0.18;
 }
 
 .gv-node {
@@ -142,6 +165,14 @@
 
 .gv-node-label--strong {
   font-weight: 600;
+}
+
+/* Away from the selection: still there to steer by, quieter than what is being read. */
+.gv-node--distant,
+.gv-cluster-label-group--distant,
+.gv-cluster-region--distant {
+  fill-opacity: 0.4;
+  stroke-opacity: 0.4;
 }
 
 .gv-node-status-ring {

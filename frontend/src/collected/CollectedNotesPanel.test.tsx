@@ -19,7 +19,7 @@ const listedTitles = () => within(screen.getByRole('list', { name: 'Collected no
 
 async function openPanel() {
   render(<><CollectedNotesButton /><CollectedNotesPanelHost /></>);
-  fireEvent.click(screen.getByRole('button', { name: /^Collected · / }));
+  fireEvent.click(screen.getByRole('button', { name: /^Collected this session · / }));
   await screen.findByRole('button', { name: /^Draft with / });
 }
 
@@ -46,7 +46,7 @@ describe('CollectedNotesPanel', () => {
   it('shows each entry with its origin and an excerpt, the matching row for a table', async () => {
     await openPanel();
     expect(listedTitles()).toEqual(['Response method', 'Arc geometry', 'Journal › Trial 17']);
-    expect(screen.getByText('From Graph')).toBeTruthy();
+    expect(screen.getByText('My note · From Graph')).toBeTruthy();
     expect(screen.getByText('Participants point a wand.')).toBeTruthy();
     expect((await screen.findAllByRole('row')).map((row) => row.textContent)).toEqual(['SpeakerAzimuth', 'S70']);
     expect(screen.getByRole('button', { name: 'Draft with 3 links' })).toBeTruthy();

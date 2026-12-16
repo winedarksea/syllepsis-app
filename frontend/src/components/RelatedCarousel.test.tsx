@@ -61,16 +61,15 @@ describe('RelatedCarousel', () => {
     useStore.setState({ book: null });
   });
 
-  it('shows the raw cosine, not the category-boosted ranking score', async () => {
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
-    expect(await screen.findByText('80%')).toBeTruthy();
-    expect(screen.queryByText('100%')).toBeNull();
+  it('says why a note is related, with the raw cosine (not the boosted score) as its tooltip', async () => {
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
+    expect(await screen.findByText('Shares #garden')).toBeTruthy();
     expect(screen.getByTitle('80% similar')).toBeTruthy();
   });
 
   it('a card opens a peek of the note instead of switching the editor to it', async () => {
     useStore.setState({ view: 'editor', editingNoteId: 'n1' });
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     fireEvent.click(await screen.findByTitle('80% similar'));
 
     expect(await screen.findByRole('dialog', { name: 'Compost guide' })).toBeTruthy();
@@ -79,22 +78,22 @@ describe('RelatedCarousel', () => {
   });
 
   it('hidden while typing keeps the list and an open peek, with no refetch on return', async () => {
-    const { container, rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    const { container, rerender } = render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     fireEvent.click(await screen.findByTitle('80% similar'));
     await screen.findByRole('dialog', { name: 'Compost guide' });
 
-    rerender(<RelatedCarousel noteId="n1" collapsed={false} hidden />);
+    rerender(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} hidden />);
     expect((container.querySelector('.rc-root') as HTMLElement).hidden).toBe(true);
     expect(screen.getByRole('dialog', { name: 'Compost guide' })).toBeTruthy();
 
-    rerender(<RelatedCarousel noteId="n1" collapsed={false} />);
+    rerender(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     expect((container.querySelector('.rc-root') as HTMLElement).hidden).toBe(false);
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes for its own embedding within the spacing window, not sooner', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
 
@@ -109,7 +108,7 @@ describe('RelatedCarousel', () => {
 
   it('refreshes at once for an embedding once the window has passed', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
     await advancePastSpacing();
 
@@ -120,7 +119,7 @@ describe('RelatedCarousel', () => {
 
   it('collapses a burst of embeddings into one query per window', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
 
     emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-1' });
@@ -134,8 +133,8 @@ describe('RelatedCarousel', () => {
   });
 
   it('ignores embeddings reported for another book', async () => {
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
-    await screen.findByText('80%');
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
+    await screen.findByTitle('80% similar');
     await settle();
 
     emitNoteEmbedded({ book_root: '/books/other', note_id: 'n1' });
@@ -145,7 +144,7 @@ describe('RelatedCarousel', () => {
 
   it('refreshes after a note save, and a save burst costs one query per window', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
 
     act(() => useStore.getState().bumpNoteSaved('n1'));
@@ -160,7 +159,7 @@ describe('RelatedCarousel', () => {
 
   it('ignores a save for another note (the previous note after Prev/Next)', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
 
     act(() => useStore.getState().bumpNoteSaved('previous-note'));
@@ -169,37 +168,37 @@ describe('RelatedCarousel', () => {
   });
 
   it('waits while the editor queue is not ready, then fetches through it', async () => {
-    const { rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} secondaryLoadQueue={null} />);
+    const { rerender } = render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} secondaryLoadQueue={null} />);
     await settle();
     expect(mocks.relatedNotes).not.toHaveBeenCalled();
     expect(screen.getByText('Finding related notes…')).toBeTruthy();
 
     const queue = createSecondaryLoadQueue();
-    rerender(<RelatedCarousel noteId="n1" collapsed={false} secondaryLoadQueue={queue} />);
-    await screen.findByText('80%');
+    rerender(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} secondaryLoadQueue={queue} />);
+    await screen.findByTitle('80% similar');
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the cards from the last good query when a refresh fails', async () => {
     vi.useFakeTimers();
-    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
-    expect(screen.getByText('80%')).toBeTruthy();
+    expect(screen.getByTitle('80% similar')).toBeTruthy();
 
     mocks.relatedNotes.mockRejectedValueOnce(new Error('transient'));
     act(() => useStore.getState().bumpNoteSaved('n1'));
     await advancePastSpacing();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('80%')).toBeTruthy();
+    expect(screen.getByTitle('80% similar')).toBeTruthy();
   });
 
   it('drops a queued refresh when the note changes', async () => {
     vi.useFakeTimers();
-    const { rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    const { rerender } = render(<RelatedCarousel noteId="n1" noteCategories={['garden']} collapsed={false} />);
     await settle();
     emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-1' });
 
-    rerender(<RelatedCarousel noteId="n2" collapsed={false} />);
+    rerender(<RelatedCarousel noteId="n2" noteCategories={['garden']} collapsed={false} />);
     await settle();
     expect(mocks.relatedNotes).toHaveBeenLastCalledWith('n2');
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);

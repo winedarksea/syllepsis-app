@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TableGridEditor } from './TableGridEditor';
 import { deleteRowAt } from './tableGridOperations';
+import { chooseTableMenuItem, tableMenuItem } from './tableGridMenuTestHelpers';
 import { GridHarness } from './tableGridTestHarness';
 
 function pasteInto(element: Element, text: string) {
@@ -38,7 +39,7 @@ describe('TableGridEditor paste', () => {
     render(<GridHarness initialRows={[['a', 'b']]} readOnly onRows={onRows} />);
 
     pasteInto(screen.getByDisplayValue('a'), 'X\tY\nZ\tW');
-    fireEvent.click(screen.getByRole('button', { name: '+ Row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
 
     expect(onRows).not.toHaveBeenCalled();
   });
@@ -54,40 +55,46 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     return onRows;
   }
 
-  it('keeps the at-cell controls disabled until a cell has focus', () => {
-    render(<GridHarness initialRows={startingRows} onRows={vi.fn()} />);
-    for (const name of ['Insert row below', 'Delete selected row', 'Insert column right', 'Delete selected column']) {
-      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
-    }
+  it('offers the end of the table until a cell is chosen, then names the cell and acts at it', () => {
+    const onRows = vi.fn();
+    render(<GridHarness initialRows={startingRows} onRows={onRows} />);
+    expect(screen.queryByRole('button', { name: 'Row' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add column' }));
+    expect(onRows).toHaveBeenLastCalledWith([['a', 'b', ''], ['c', 'd', ''], ['e', 'f', '']]);
+
+    fireEvent.focus(screen.getByDisplayValue('d'));
+    expect(screen.getByTestId('table-cell-context-line').textContent).toBe('c · b');
+    expect(screen.queryByRole('button', { name: 'Add row' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Row' })).toBeTruthy();
   });
 
   it('inserts a row below the focused cell', () => {
     const onRows = renderFocusedOn('c');
-    fireEvent.click(screen.getByRole('button', { name: 'Insert row below' }));
+    chooseTableMenuItem('Row', 'Insert row below');
     expect(onRows).toHaveBeenLastCalledWith([['a', 'b'], ['c', 'd'], ['', ''], ['e', 'f']]);
   });
 
   it('deletes the focused cell row', () => {
     const onRows = renderFocusedOn('c');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
+    chooseTableMenuItem('Row', /^Delete row/);
     expect(onRows).toHaveBeenLastCalledWith([['a', 'b'], ['e', 'f']]);
   });
 
   it('inserts a column right of the focused cell', () => {
     const onRows = renderFocusedOn('a');
-    fireEvent.click(screen.getByRole('button', { name: 'Insert column right' }));
+    chooseTableMenuItem('Column', 'Insert column right');
     expect(onRows).toHaveBeenLastCalledWith([['a', '', 'b'], ['c', '', 'd'], ['e', '', 'f']]);
   });
 
   it('deletes the focused cell column', () => {
     const onRows = renderFocusedOn('d');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete selected column' }));
+    chooseTableMenuItem('Column', /^Delete column/);
     expect(onRows).toHaveBeenLastCalledWith([['a'], ['c'], ['e']]);
   });
 
   it('deletes the first row of a table note', () => {
     const onRows = renderFocusedOn('a');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
+    chooseTableMenuItem('Row', /^Delete row/);
     expect(onRows).toHaveBeenLastCalledWith([['c', 'd'], ['e', 'f']]);
   });
 
@@ -95,10 +102,12 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     const onRows = vi.fn();
     render(<GridHarness initialRows={startingRows} onRows={onRows} variant="inline" />);
     fireEvent.focus(screen.getByDisplayValue('a'));
-    expect((screen.getByRole('button', { name: 'Delete selected row' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(tableMenuItem('Row', 'The header row cannot be deleted').disabled).toBe(true);
+    // A row above the header would become the header.
+    expect(tableMenuItem('Row', 'Insert row above').disabled).toBe(true);
     fireEvent.focus(screen.getByDisplayValue('c'));
-    expect((screen.getByRole('button', { name: 'Delete selected row' }) as HTMLButtonElement).disabled).toBe(false);
-    // The operation guards the header itself, not only the button.
+    expect(tableMenuItem('Row', 'Delete row “c”').disabled).toBe(false);
+    // The operation guards the header itself, not only the menu.
     expect(deleteRowAt(startingRows, 0, true)).toBe(startingRows);
   });
 
@@ -122,7 +131,7 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     const onRows = vi.fn();
     render(<GridHarness initialRows={[['only'], ['cell']]} onRows={onRows} />);
     fireEvent.focus(screen.getByDisplayValue('only'));
-    expect((screen.getByRole('button', { name: 'Delete selected column' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(tableMenuItem('Column', /^Delete column/).disabled).toBe(true);
   });
 
   it('keeps arrow navigation inside its own grid when two grids share a page', () => {

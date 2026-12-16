@@ -11,7 +11,7 @@ const FOLLOW_UP_TITLE = `Follow-up: ${TASK_TITLE}`;
 const IDENTICAL_ITEM = 'Plot error by elevation';
 const NEW_WORK = 'Verify the response arc height';
 const TYPED_IN_EDITOR = '- [ ] Typed just before leaving';
-const ORIGINAL_LINE = 'Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up';
+const ORIGINAL_LINE = 'Done · 1 completed · 1 copied · 1 left behind · 1 new';
 const FOLLOW_UP_LINE = 'Follow-up: 1 copied + 1 new';
 
 const noteTitled = (page, title) => page.evaluate((noteTitle) => {
@@ -118,10 +118,10 @@ export default {
       const dialog = page.getByRole('dialog', { name: `Finish “${TASK_TITLE}”?` });
       await dialog.waitFor({ state: 'visible' });
       await dialog.getByRole('checkbox').first().uncheck();
-      await dialog.getByLabel('New work (one item per line)').fill(NEW_WORK);
-      const preview = await dialog.getByRole('region', { name: 'Follow-up preview' }).innerText();
-      check('preview: same words as afterwards', preview.includes(ORIGINAL_LINE) && preview.includes(FOLLOW_UP_LINE), preview);
-      await dialog.getByRole('region', { name: 'Follow-up preview' }).scrollIntoViewIfNeeded();
+      await dialog.getByLabel('New work').fill(NEW_WORK);
+      const outcome = await dialog.innerText();
+      check('outcome: counts and what is left behind', outcome.includes('New task · 1 copied + 1 new · 1 left behind') && outcome.includes('Left behind:'), outcome);
+      await dialog.getByRole('region', { name: 'What will change' }).scrollIntoViewIfNeeded();
       await shot('finish-preview');
       await page.evaluate((fault) => window.__E2E_MOCK_STATE.failNextWrite(fault), FOLLOW_UP_FAULTS.closeOriginal);
       await dialog.getByRole('button', { name: 'Finish and create follow-up' }).click();
@@ -177,11 +177,11 @@ export default {
     await step('follow-up-for-a-done-task', async () => {
       await chooseStatusEntry('Re-level the response arc', 'Add a follow-up…');
       const dialog = page.getByRole('dialog', { name: 'Add a follow-up to “Re-level the response arc”' });
-      await dialog.getByLabel('New work (one item per line)').fill(NEW_WORK);
+      await dialog.getByLabel('New work').fill(NEW_WORK);
       await shot('add-follow-up');
       await dialog.getByRole('button', { name: 'Create follow-up' }).click();
       await dialog.waitFor({ state: 'hidden' });
-      await page.getByText('Done · 1 new in follow-up', { exact: true }).waitFor({ state: 'visible' });
+      await page.getByText('Done · 1 new', { exact: true }).waitFor({ state: 'visible' });
     });
 
     await step('completion-log', async () => {
@@ -190,6 +190,10 @@ export default {
       check('log: the handoff is told there too', await page.getByText(ORIGINAL_LINE, { exact: true }).isVisible());
       await shot('completion-log');
       check('log: no sideways scroll', await noSidewaysScroll(page));
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      check('history: the finish and the handoff are told apart', await page.getByText('Done · Handed off', { exact: true }).first().isVisible());
+      await shot('task-history');
+      check('history: no sideways scroll', await noSidewaysScroll(page));
     });
   },
 };

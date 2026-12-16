@@ -13,13 +13,13 @@ function opacities(selectedNodeId: string | null, memberIds: string[]) {
   const { container } = render(
     <svg>
       <GraphEdges
-        semanticEdges={SEMANTIC} priorEdges={[{ source: 'c', target: 'd' }]} pointsById={POINTS} woven={false}
+        semanticEdges={SEMANTIC} priorEdges={[{ source: 'c', target: 'd' }]} linkEdges={[]} pointsById={POINTS} woven={false}
         selectedNodeId={selectedNodeId} selectedClusterMemberIds={new Set(memberIds)}
       />
     </svg>,
   );
   const lines = [...container.querySelectorAll<SVGLineElement>('.gv-semantic-edges line')];
-  return { semantic: lines.map((line) => Number(line.style.opacity)), priorDimmed: container.querySelector('.gv-prior-edge--dimmed') !== null };
+  return { semantic: lines.map((line) => Number(line.style.strokeOpacity)), priorDimmed: container.querySelector('.gv-prior-edge--dimmed') !== null };
 }
 
 describe('GraphEdges', () => {
@@ -42,11 +42,24 @@ describe('GraphEdges', () => {
     expect(inside).toBeGreaterThan(leaving);
   });
 
+  it('draws links over the rest, dimmed away from the selection', () => {
+    const { container } = render(
+      <svg>
+        <GraphEdges
+          semanticEdges={SEMANTIC} priorEdges={[]} linkEdges={PRIOR} pointsById={POINTS} woven={false}
+          selectedNodeId="a" selectedClusterMemberIds={NO_MEMBERS}
+        />
+      </svg>,
+    );
+    expect([...container.querySelectorAll('.gv-link-edge')].map((line) => line.classList.contains('gv-link-edge--dimmed'))).toEqual([false, true]);
+    expect(container.querySelectorAll('.gv-semantic-edge--dashed')).toHaveLength(SEMANTIC.length);
+  });
+
   it('follows a changed selection and theme, with casing only under undimmed woven lines', () => {
     const edges = (selectedNodeId: string | null, woven: boolean) => (
       <svg>
         <GraphEdges
-          semanticEdges={SEMANTIC} priorEdges={PRIOR} pointsById={POINTS} woven={woven}
+          semanticEdges={SEMANTIC} priorEdges={PRIOR} linkEdges={[]} pointsById={POINTS} woven={woven}
           selectedNodeId={selectedNodeId} selectedClusterMemberIds={NO_MEMBERS}
         />
       </svg>

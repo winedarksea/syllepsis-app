@@ -1,5 +1,5 @@
 // Plan E2E scenario 3, links while writing: from a draft, open the note lookup (⌘K on desktop,
-// Insert ▸ Link to a note on phones), insert a link and keep typing at the same caret. The saved
+// Insert ▸ Link to existing note on phones), insert a link and keep typing at the same caret. The saved
 // link then opens its note after the note is renamed, and after it is merged into another.
 // Then heading links (copying one is in passageLinks.mjs): a `#heading` link lands on its section, and a
 // link to a heading that is gone opens the note at the top and says so.
@@ -54,7 +54,7 @@ export default {
     await step('lookup', async () => {
       if (isPhone) {
         await page.getByRole('button', { name: 'Insert', exact: true }).filter({ visible: true }).first().click();
-        await page.getByRole('button', { name: /^Link to a note/ }).filter({ visible: true }).first().click();
+        await page.getByRole('button', { name: /^Link to existing note/ }).filter({ visible: true }).first().click();
       } else {
         await page.keyboard.press(LINK_SHORTCUT);
       }

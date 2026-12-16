@@ -1,10 +1,11 @@
-//! Semantic (similarity) and prior (book order) edges between graph nodes.
+//! Semantic (similarity), prior (book order) and link edges between graph nodes.
 
 use std::collections::{HashMap, HashSet};
 
-use super::{GraphPriorEdge, GraphSemanticEdge};
+use super::{GraphLinkEdge, GraphPriorEdge, GraphSemanticEdge};
 use crate::embeddings::Embedding;
 use crate::model::Note;
+use crate::note_links::linked_note_ulids;
 
 /// Each embedded note's `maximum_edges_per_note` most similar peers (positive cosine only), one
 /// edge per pair at its strongest similarity, sorted strongest first with id tie-breaks.
@@ -74,6 +75,33 @@ pub(super) fn prior_edges(notes: &[Note]) -> Vec<GraphPriorEdge> {
             })
         })
         .collect()
+}
+
+/// One edge per pair of corpus notes where either links to the other. A link to a note outside the
+/// corpus (hidden, locked, deleted) has no edge, so the graph never hints that it exists. Parses
+/// every body, so the corpus keeps the result.
+pub(super) fn link_edges(notes: &[Note]) -> Vec<GraphLinkEdge> {
+    let index_by_ulid: HashMap<String, usize> = notes
+        .iter()
+        .enumerate()
+        .map(|(index, note)| (note.id.ulid().to_ascii_lowercase(), index))
+        .collect();
+    let mut joined_pairs: HashSet<(usize, usize)> = HashSet::new();
+    let mut edges = Vec::new();
+    for (source, note) in notes.iter().enumerate() {
+        for ulid in linked_note_ulids(&note.body) {
+            let Some(&target) = index_by_ulid.get(&ulid) else {
+                continue;
+            };
+            if source != target && joined_pairs.insert((source.min(target), source.max(target))) {
+                edges.push(GraphLinkEdge {
+                    source: note.id.to_string(),
+                    target: notes[target].id.to_string(),
+                });
+            }
+        }
+    }
+    edges
 }
 
 trait PriorTargetNoteId {

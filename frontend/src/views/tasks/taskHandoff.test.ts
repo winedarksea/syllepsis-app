@@ -11,13 +11,13 @@ const HANDOFF: TaskHandoffRecord = {
 
 describe('handoff wording', () => {
   it('tells completed, carried, left behind and new work apart', () => {
-    expect(handoffLineText('done', HANDOFF)).toBe('Done · 1 completed · 1 carried forward · 1 left behind · 1 new in follow-up');
+    expect(handoffLineText('done', HANDOFF)).toBe('Done · 1 completed · 1 copied · 1 left behind · 1 new');
     expect(describeContinuationCounts({ copied_count: 2, new_count: 1 })).toBe('2 copied + 1 new');
   });
 
   it('leaves zero counts out', () => {
     expect(describeHandoffCounts({ completed_count: 1, carried_count: 2, new_count: 0, left_behind_count: 0 }))
-      .toBe('1 completed · 2 carried forward');
+      .toBe('1 completed · 2 copied');
     expect(continuationLineText({ original_id: 'o', created_on: '2026-07-04', copied_count: 0, new_count: 2 })).toBe('Follow-up: 2 new');
   });
 

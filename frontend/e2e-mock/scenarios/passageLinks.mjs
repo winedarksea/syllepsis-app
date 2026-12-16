@@ -66,7 +66,7 @@ export default {
     const openLookup = async () => {
       if (isPhone) {
         await page.getByRole('button', { name: 'Insert', exact: true }).filter({ visible: true }).first().click();
-        await page.getByRole('button', { name: /^Link to a note/ }).filter({ visible: true }).first().click();
+        await page.getByRole('button', { name: /^Link to existing note/ }).filter({ visible: true }).first().click();
       } else {
         await page.keyboard.press(LINK_SHORTCUT);
       }

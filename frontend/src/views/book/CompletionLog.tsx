@@ -1,15 +1,18 @@
 // Completion log (Book View's menu, Tasks' view menu): finished tasks grouped by the day they were completed, newest day
 // first, then done tasks with no completion date, then cancelled work on its own. Read-only: a
 // row opens its note; statuses change in Tasks. Reopening a task clears its completion date, so
-// the log lists only work that is complete now (no history is kept), and says so.
+// "Completed" lists only work that is complete now; "History" keeps every finish, handoff and
+// reopening (TaskHistoryList).
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
+import { SegmentedChoice } from '../../components/SegmentedChoice';
 import { api } from '../../lib/api';
 import { describeError, type DescribedError } from '../../lib/describeError';
 import { formatDateTime } from '../../lib/formatDate';
 import type { CompletionLog as CompletionLogData, TaskEntry } from '../../types';
 import { TaskHandoffLines } from '../tasks/TaskHandoffLines';
+import { TaskHistoryList } from '../tasks/TaskHistoryList';
 import { taskDisplayTitle } from '../tasks/taskModel';
 import './BookArrange.css';
 
@@ -18,6 +21,18 @@ const COMPLETION_LOG_GROUP_LABELS = {
   cancelled: 'Cancelled',
 } as const;
 
+type CompletionLogListing = 'completed' | 'history';
+
+const COMPLETION_LOG_LISTINGS: { value: CompletionLogListing; label: string }[] = [
+  { value: 'completed', label: 'Completed' },
+  { value: 'history', label: 'History' },
+];
+
+const COMPLETION_LOG_INTROS: Record<CompletionLogListing, string> = {
+  completed: 'Currently completed tasks, newest first. Reopening a task takes it off this list.',
+  history: 'Every finish, handoff and reopening, newest day first. Deleting a task removes its history.',
+};
+
 type CompletionLogLoad =
   | { status: 'loading' }
   | { status: 'failed'; error: DescribedError }
@@ -25,6 +40,7 @@ type CompletionLogLoad =
 
 export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => void }) {
   const [load, setLoad] = useState<CompletionLogLoad>({ status: 'loading' });
+  const [listing, setListing] = useState<CompletionLogListing>('completed');
   useEffect(() => {
     let cancelled = false;
     api.completionLog()
@@ -35,13 +51,29 @@ export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => 
 
   if (load.status === 'loading') return <div className="bv-state" role="status">Loading completion log…</div>;
   if (load.status === 'failed') return <DescribedErrorMessage className="bv-state bv-error" error={load.error} />;
-  const { days, done_without_date: doneWithoutDate, cancelled } = load.log;
-  const nothingFinished = days.length === 0 && doneWithoutDate.length === 0 && cancelled.length === 0;
   return (
     <section className="bv-completion-log list-row-column" aria-label="Completion log">
-      <p className="bv-completion-log__intro">
-        Currently completed tasks, newest first. Reopening a task takes it off this list.
-      </p>
+      <SegmentedChoice
+        className="bv-completion-log__listing"
+        label="Show"
+        labelHidden
+        options={COMPLETION_LOG_LISTINGS}
+        value={listing}
+        onChange={setListing}
+      />
+      <p className="bv-completion-log__intro">{COMPLETION_LOG_INTROS[listing]}</p>
+      {listing === 'history'
+        ? <TaskHistoryList history={load.log.history} onOpenNote={onOpenNote} />
+        : <CompletedTasks log={load.log} onOpenNote={onOpenNote} />}
+    </section>
+  );
+}
+
+function CompletedTasks({ log, onOpenNote }: { log: CompletionLogData; onOpenNote: (noteId: string) => void }) {
+  const { days, done_without_date: doneWithoutDate, cancelled } = log;
+  const nothingFinished = days.length === 0 && doneWithoutDate.length === 0 && cancelled.length === 0;
+  return (
+    <>
       {nothingFinished && <p className="bv-completion-log__empty">No tasks are completed right now.</p>}
       {days.map((day) => (
         <CompletionLogGroup
@@ -62,7 +94,7 @@ export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => 
           onOpenNote={onOpenNote}
         />
       )}
-    </section>
+    </>
   );
 }
 

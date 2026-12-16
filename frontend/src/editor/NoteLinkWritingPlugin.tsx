@@ -1,6 +1,7 @@
 // Edit mode's note-link writing aids, inside the Lexical composer:
-// - ⌘/Ctrl+K with the caret in the body (and the toolbar's "Link to a note") opens the note lookup
+// - ⌘/Ctrl+K with the caret in the body (and the toolbar's "Link to existing note") opens the note lookup
 //   at that caret instead of leaving the draft for the Search view;
+// - the toolbar's "New linked note" starts one from that caret (useNewLinkedNote);
 // - pasting exactly one copied note link (`[Title](syllepsis://note/…)`, Search's "Copy link")
 //   inserts it as a link, where pasted markdown would otherwise stay literal text.
 
@@ -11,14 +12,18 @@ import {
 } from 'lexical';
 import { APP_SHORTCUTS, useAppShortcut } from '../lib/appShortcuts';
 import {
-  $insertNoteLinkAtSelection, lexicalLinkInsertionTarget, OPEN_NOTE_LOOKUP_COMMAND, parseSingleNoteLinkMarkdown,
+  $insertNoteLinkAtSelection, lexicalLinkInsertionTarget, liveCaretLinkInsertionTarget, NEW_LINKED_NOTE_COMMAND,
+  OPEN_NOTE_LOOKUP_COMMAND, parseSingleNoteLinkMarkdown, type NoteLinkInsertionTarget,
 } from './noteLinkInsertion';
 import { useQuickLookupLauncher } from './QuickLookupLauncher';
 
 const PLAIN_TEXT_CLIPBOARD_TYPE = 'text/plain';
 const HTML_CLIPBOARD_TYPE = 'text/html';
 
-export function NoteLinkWritingPlugin({ noteId }: { noteId: string }) {
+export function NoteLinkWritingPlugin({ noteId, onNewLinkedNote }: {
+  noteId: string;
+  onNewLinkedNote: (linkTarget: NoteLinkInsertionTarget) => void;
+}) {
   const [editor] = useLexicalComposerContext();
   const { openQuickLookup, quickLookupElement } = useQuickLookupLauncher(noteId);
 
@@ -30,6 +35,12 @@ export function NoteLinkWritingPlugin({ noteId }: { noteId: string }) {
       : null);
     return true;
   }, COMMAND_PRIORITY_LOW), [editor, openQuickLookup]);
+
+  useEffect(() => editor.registerCommand(NEW_LINKED_NOTE_COMMAND, () => {
+    const selection = $getSelection();
+    if ($isRangeSelection(selection) && editor.isEditable()) onNewLinkedNote(liveCaretLinkInsertionTarget(editor, selection));
+    return true;
+  }, COMMAND_PRIORITY_LOW), [editor, onNewLinkedNote]);
 
   useEffect(() => editor.registerCommand(PASTE_COMMAND, (event) => {
     if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;

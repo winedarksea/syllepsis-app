@@ -33,6 +33,38 @@ fn hidden_notes_are_excluded_from_the_corpus() {
 }
 
 #[test]
+fn link_edges_join_visible_notes_once_whichever_way_they_link() {
+    let (_directory, book) = test_book();
+    let link = |id: &str| format!("See [it](syllepsis://note/{id}).");
+    let mut hidden = book.new_note(ObjectType::Note, "Hidden").unwrap();
+    hidden.metadata.lifecycle.hidden = true;
+    book.save_note(&hidden).unwrap();
+    let method = add_note(&book, "Method", "Compare responses.", "methods");
+    let plan = add_note(
+        &book,
+        "Plan",
+        &format!("{} {}", link(&method), link(hidden.id.as_str())),
+        "methods",
+    );
+    let mut method_note = book
+        .store
+        .read_note(&crate::id::NoteId::parse(&method).unwrap())
+        .unwrap();
+    method_note.body = format!("{} {}", link(&plan), link(&method));
+    book.save_note(&method_note).unwrap();
+
+    let corpus = SemanticGraphCorpus::build(&book).unwrap();
+    let edges = corpus
+        .analyze(&GraphAnalysisRequest::default())
+        .unwrap()
+        .link_edges;
+
+    assert_eq!(edges.len(), 1, "{edges:?}");
+    let joined = [edges[0].source.as_str(), edges[0].target.as_str()];
+    assert!(joined.contains(&method.as_str()) && joined.contains(&plan.as_str()));
+}
+
+#[test]
 fn category_mode_nodes_carry_workflow_metadata() {
     let (_directory, book) = test_book();
     let mut note = book.new_note(ObjectType::Note, "Board task").unwrap();

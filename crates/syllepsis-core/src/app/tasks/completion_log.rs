@@ -8,6 +8,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use super::entry::TaskEntry;
+use super::history::TaskHistoryDay;
 use crate::model::NoteStatus;
 
 /// Done tasks completed on one day, by title.
@@ -30,6 +31,9 @@ pub struct CompletionLog {
     pub done_without_date: Vec<TaskEntry>,
     /// Cancelled tasks, newest completion first, undated ones last.
     pub cancelled: Vec<TaskEntry>,
+    /// What happened to every visible task, newest day first. Keeps tasks reopened since, which the
+    /// lists above drop.
+    pub history: Vec<TaskHistoryDay>,
 }
 
 /// Group `tasks` (any task entries; unfinished ones are skipped) into a [`CompletionLog`].

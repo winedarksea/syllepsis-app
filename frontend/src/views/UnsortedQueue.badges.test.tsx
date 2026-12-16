@@ -29,6 +29,7 @@ vi.mock('../lib/noteboxBadgesApi', () => ({
     noteboxBadges: vi.fn(),
     recordNoteOpen: vi.fn(),
     noteboxOrphans: vi.fn(async () => ({ count: 0, note_ids: [] })),
+    noteboxOftenOpened: vi.fn(),
   },
 }));
 
@@ -75,8 +76,8 @@ describe('UnsortedQueue badges', () => {
     expect(within(cardFor('Lonely note')).queryByText('Orphan')).toBeNull();
     expect(within(cardFor('Lonely note')).getByText('Dusty').getAttribute('title'))
       .toBe('Not edited, or opened on this device, for more than 730 days.');
-    expect(within(cardFor('Favourite note')).getByText('Evergreen').getAttribute('title'))
-      .toBe('Opened at least 8 times on this device in the last 30 days.');
+    // Evergreen only counts opens here, so it is a filter, not a mark on the row.
+    expect(within(cardFor('Favourite note')).queryByText('Evergreen')).toBeNull();
     expect(within(cardFor('Plain note')).queryByText(/Orphan|Dusty|Evergreen/)).toBeNull();
 
     expect(noteboxBadgesApi.noteboxBadges).toHaveBeenCalledTimes(1);

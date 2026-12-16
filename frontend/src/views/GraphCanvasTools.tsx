@@ -46,11 +46,12 @@ export function GraphCanvasTools({ toolsRef, showPriorRelationships, onZoomIn, o
         actions={<button type="button" className="btn btn--primary" onClick={() => setKeyOpen(false)}>Done</button>}
       >
         <ul className="gv-key-list">
-          <li><i className="gv-legend-line semantic" />Semantic similarity</li>
-          {showPriorRelationships && <li><i className="gv-legend-line prior" />Prior relationship</li>}
+          <li><i className="gv-legend-line link" />Linked in a note’s text</li>
+          <li><i className="gv-legend-line semantic" />Similar in meaning</li>
+          {showPriorRelationships && <li><i className="gv-legend-line prior" />Order in the book</li>}
           <li><i className="gv-legend-region" />Cluster</li>
           <li><i className="gv-legend-node outlier" />Outlier</li>
-          <li><i className="gv-legend-node no-signal" />No semantic signal</li>
+          <li><i className="gv-legend-node no-signal" />No meaning signal yet</li>
         </ul>
       </Dialog>
     </>

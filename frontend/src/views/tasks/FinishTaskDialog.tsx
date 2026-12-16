@@ -1,8 +1,9 @@
 // Opened when a task is marked Done while checklist items are still unchecked, or by "Finish with
 // follow-up…" on any task (a fully checked or done one then holds only new work): keep it as it is,
 // or finish it and carry the chosen items (plus newly typed work) into a follow-up to-do that
-// links back. The preview shows exactly what the follow-up will hold. The original's body is never
-// edited; its unchecked items stay where they are.
+// links back. One list to choose from, then what will change in counts, with anything left behind
+// named. The original's body is never edited; its unchecked items stay where they are. "Finish only…"
+// asks once more, naming what stays unchecked.
 //
 // A failure keeps this dialog, with its choices open to change, only when nothing was saved. When
 // the follow-up was or may have been written, the caller shows ResumeFollowUpDialog instead.
@@ -15,7 +16,8 @@ import { newWorkItems, suggestedFollowUpTitle } from '../../lib/followUpBody';
 import { localDateString } from '../../lib/localDate';
 import type { FinishTaskWithFollowUpRequest } from '../../types';
 import { shownChecklistItemText } from './checklistItemText';
-import { FollowUpPreview } from './FollowUpPreview';
+import { FinishOnlyConfirmation } from './FinishOnlyConfirmation';
+import { FinishTaskOutcome, FollowUpCountsLine } from './FinishTaskOutcome';
 import './FinishTaskDialog.css';
 
 export interface FinishTaskDialogSubject {
@@ -50,10 +52,11 @@ export function FinishTaskDialog({
   );
   const [followUpTitle, setFollowUpTitle] = useState(() => suggestedFollowUpTitle(subject.title));
   const [typedNewWork, setTypedNewWork] = useState('');
+  const [confirmingFinishOnly, setConfirmingFinishOnly] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<DescribedError | null>(null);
   const submitErrorRef = useRef<HTMLDivElement>(null);
-  // The error sits below the preview; on a phone the dialog body is scrolled to the form, so bring
+  // The error sits below the form; on a phone the dialog body is scrolled to its top, so bring
   // it into view or a failed attempt looks like nothing happened.
   useEffect(() => {
     if (submitError) submitErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -94,6 +97,27 @@ export function FinishTaskDialog({
     }
   };
 
+  if (confirmingFinishOnly) {
+    return (
+      <Dialog
+        open
+        onClose={() => setConfirmingFinishOnly(false)}
+        closeOnBackdropClick={false}
+        size="lg"
+        className="finish-task-dialog"
+        title={`Finish “${subject.title}” only?`}
+        actions={(
+          <>
+            <button type="button" className="btn" onClick={() => setConfirmingFinishOnly(false)}>Back</button>
+            <button type="button" className="btn btn--primary" onClick={onMarkDoneWithoutFollowUp}>Mark done</button>
+          </>
+        )}
+      >
+        <FinishOnlyConfirmation openItems={openItems} />
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog
       open
@@ -109,9 +133,14 @@ export function FinishTaskDialog({
       }}
       actions={(
         <>
+          <FollowUpCountsLine
+            copiedCount={carriedItems.length}
+            newCount={addedItems.length}
+            leftBehindCount={unfinishedCount - carriedItems.length}
+          />
           {!alreadyDone && (
-            <button type="button" className="btn btn--ghost" onClick={onMarkDoneWithoutFollowUp} disabled={submitting}>
-              Mark done without follow-up
+            <button type="button" className="btn btn--ghost" onClick={() => setConfirmingFinishOnly(true)} disabled={submitting}>
+              Finish only…
             </button>
           )}
           <button type="button" className="btn" onClick={onKeepActive} disabled={submitting}>
@@ -124,17 +153,13 @@ export function FinishTaskDialog({
       )}
     >
       <p className="finish-task-dialog__lead">
-        {unfinishedCount === 0 ? 'Nothing is left unchecked. Type the new work for a follow-up task.' : (
-          <>
-            {unfinishedCount === 1 ? '1 item is' : `${unfinishedCount} items are`} still unchecked.
-            They stay in this task as they are; the ones you choose are copied to a new follow-up task.
-          </>
-        )}
+        {completedCount + unfinishedCount > 0 && `${completedCount} completed · ${unfinishedCount} unchecked`}
+        {unfinishedCount === 0 && <span className="finish-task-dialog__hint">Type the new work for a follow-up task.</span>}
       </p>
 
       {unfinishedCount > 0 && (
         <fieldset className="finish-task-dialog__items" disabled={submitting}>
-          <legend className="finish-task-dialog__label">Carry to the follow-up</legend>
+          <legend className="finish-task-dialog__label">Copy to the follow-up</legend>
           {openItems.map((item, index) => (
             <label key={index} className="finish-task-dialog__item">
               <input type="checkbox" checked={chosenItemIndexes.has(index)} onChange={() => toggleItem(index)} />
@@ -158,25 +183,21 @@ export function FinishTaskDialog({
       </div>
 
       <div className="finish-task-dialog__field">
-        <label className="finish-task-dialog__label" htmlFor={`${fieldId}-new-work`}>New work (one item per line)</label>
+        <label className="finish-task-dialog__label" htmlFor={`${fieldId}-new-work`}>New work</label>
         <textarea
           id={`${fieldId}-new-work`}
           className="finish-task-dialog__input"
           rows={NEW_WORK_ROWS}
+          placeholder="One item per line"
           value={typedNewWork}
           onChange={(event) => setTypedNewWork(event.target.value)}
           disabled={submitting}
         />
       </div>
 
-      <FollowUpPreview
-        originalTitle={subject.title}
-        followUpTitle={followUpTitle}
-        counts={{
-          completed_count: completedCount, carried_count: carriedItems.length,
-          left_behind_count: unfinishedCount - carriedItems.length, new_count: addedItems.length,
-        }}
-        items={[...carriedItems, ...addedItems]}
+      <FinishTaskOutcome
+        alreadyDone={alreadyDone}
+        leftBehindItems={openItems.filter((_, index) => !chosenItemIndexes.has(index))}
         categories={subject.categories}
       />
 

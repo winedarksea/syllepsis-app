@@ -136,21 +136,6 @@
   min-inline-size: 0;
 }
 
-.editor-compact-tools .table-editor-controls {
-  gap: var(--sp-1);
-  min-inline-size: 0;
-  padding: 0;
-  overflow-x: auto;
-}
-
-.editor-compact-tools .table-ctrl-btn {
-  flex-shrink: 0;
-  min-height: var(--touch-target-min);
-  min-width: var(--touch-target-min);
-  padding-inline: var(--sp-2);
-  white-space: nowrap;
-}
-
 /* The writing column: one centred measure for Edit, Read and Source, borderless so the note
    reads as a page rather than a form field. The measure is the prose measure plus the
    surface's own inline padding, so the text itself runs 68ch. */
@@ -188,4 +173,15 @@
 /* Doubled class: outranks the heading's own `.editor-container .editor-meta` grid display. */
 .editor-container.editor-container--focus :is(.editor-meta, .editor-format-toolbar, .editor-header-action-row) {
   display: none;
+}
+
+/* Phones in Edit: the title, categories and text share one scroller, so on a small screen the
+   heading makes room for the text as the writer moves down. */
+.editor-container--compact .editor-content > .editor-body-wrap:has(> .lexical-content-editable) {
+  flex: 1 0 auto;
+  overflow: visible;
+}
+.editor-container--compact .editor-body-wrap > .lexical-content-editable {
+  flex: 1 0 auto;
+  overflow-y: visible;
 }

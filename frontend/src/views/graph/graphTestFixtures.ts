@@ -3,6 +3,26 @@
 
 import type { GraphAnalysisNode, GraphAnalysisResult } from '../../types';
 
+/** jsdom has no IntersectionObserver: stub it (vi.stubGlobal) with one that never reports a row, or
+ * one that reports every row at once. */
+export class InertIntersectionObserver {
+  observe() {}
+  disconnect() {}
+}
+
+export class EveryRowOnScreenObserver extends InertIntersectionObserver {
+  private readonly report: IntersectionObserverCallback;
+
+  constructor(report: IntersectionObserverCallback) {
+    super();
+    this.report = report;
+  }
+
+  override observe() {
+    this.report([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+}
+
 export function graphTestNode(id: string, overrides: Partial<GraphAnalysisNode> = {}): GraphAnalysisNode {
   return {
     id,
@@ -50,6 +70,7 @@ export function twoClusterGraphResult(overrides: Partial<GraphAnalysisResult> = 
     ],
     // trial-2 comes after trial-1 in the book.
     prior_edges: [{ source: 'trial-2', target: 'trial-1' }],
+    link_edges: [],
     provider: { id: 'test-embedder', semantic: true },
     summary: {
       note_count: nodes.length, embedded_note_count: nodes.length, cluster_count: 2, outlier_count: 1,

@@ -37,11 +37,12 @@ pub mod state;
 
 use commands::{
     book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
-    duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
-    llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notebox_badges::*,
-    notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*,
-    search::*, search_api_overview::*, serve::*, spatial::*, style_cards::*, sync::*,
-    table_data::*, tasks::*, text_import::*, text_import_llm::*,
+    duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*,
+    import_recovery_copy::*, lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*,
+    note_listings::*, notebox_badges::*, notes::*, pack::*, pinlock::*, placement::*,
+    platform_books_folder::*, plugins::*, publish::*, search::*, search_api_overview::*, serve::*,
+    spatial::*, style_cards::*, sync::*, table_data::*, tasks::*, text_import::*,
+    text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -259,6 +260,7 @@ pub fn run() {
             book_order,
             task_list,
             completion_log,
+            find_unfinished_follow_up,
             finish_task_with_follow_up,
             commands::checklist_ticking::note_checklist,
             commands::checklist_ticking::set_checklist_item_checked,
@@ -297,6 +299,7 @@ pub fn run() {
             preview_note_removal,
             notebox_badges,
             notebox_orphans,
+            notebox_often_opened,
             record_note_open,
             set_note_workflow_status,
             list_commentary,
@@ -317,6 +320,7 @@ pub fn run() {
             overlap_candidates,
             duplicate_review_queue,
             dismiss_duplicate_pair,
+            compare_note_wording,
             link_duplicate_pair,
             commands::open_questions::list_open_questions,
             commands::open_questions::create_open_question,
@@ -404,12 +408,16 @@ pub fn run() {
             set_note_pin_locked,
             // knowledge packs (Phase 6)
             export_pack,
+            preview_pack_export,
             read_pack_manifest,
             preview_pack,
             import_pack,
             import_pack_as_book,
             // text import
             read_text_import_file,
+            save_import_recovery_copy,
+            read_import_recovery_copy,
+            delete_import_recovery_copy,
             preview_text_import,
             commit_text_import,
             suggest_text_import_categories,
