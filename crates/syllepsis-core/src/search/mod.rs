@@ -45,7 +45,7 @@ pub use filter::{NoteProvenanceFilter, SearchFilter};
 pub use overlap::{OverlapCandidate, OverlapDirection, PassageMatch, PassageRange};
 pub use overlap_scan::PairDirection;
 pub use results::{
-    relevance_from_ranking_signals, AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair,
+    passage_fingerprint, relevance_from_ranking_signals, AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair,
     EmbeddingDiagnostics, FacetCount, PassageMatchKind, RelatedNote, SearchHit, SearchHitPassage,
     SearchRankingSignals, SearchResults,
 };

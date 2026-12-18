@@ -6,6 +6,7 @@
 import { findLiteralMatches, normalizeFindPattern, type EditorFindMatch } from '../editor/find';
 import { collapseWhitespace, type RenderedFindText, type RenderedHeading } from '../editor/renderedFindText';
 import type { SearchHitPassage } from '../types';
+import type { SearchPassageLocation } from './searchPassageRange';
 import { wordsInText } from './wordsInText';
 
 /** What Search hands the editor for one passage. */
@@ -18,6 +19,9 @@ export interface SearchPassageLanding {
   excerpt: string;
   /** What Find is prefilled with: the query words found in the quote, else the quote. */
   findPattern: string;
+  /** Where the whole passage was in the body, for marking it; null for passages stored before
+   * core sent `passage_range`. */
+  passageLocation: SearchPassageLocation | null;
 }
 
 /** Where Find opens: the pattern and the index of the match inside the passage. */
@@ -40,10 +44,18 @@ export function findPatternForPassage(query: string, passage: SearchHitPassage):
   return candidates.find((candidate) => candidate && lowerQuote.includes(candidate.toLowerCase())) ?? passage.quote;
 }
 
+/** Collected-notes entries persisted by older builds lack both fields. */
+function searchPassageLocation(passage: SearchHitPassage): SearchPassageLocation | null {
+  const range = passage.passage_range;
+  const fingerprint = passage.passage_fingerprint;
+  return range && fingerprint !== undefined && fingerprint !== null ? { range, fingerprint } : null;
+}
+
 export function searchPassageLanding(query: string, passage: SearchHitPassage): SearchPassageLanding {
   return {
     quote: passage.quote, heading: passage.heading, excerpt: passage.excerpt,
     findPattern: findPatternForPassage(query, passage),
+    passageLocation: searchPassageLocation(passage),
   };
 }
 
@@ -92,11 +104,16 @@ function narrowedBy(candidates: EditorFindMatch[], keep: (candidate: EditorFindM
   return kept.length > 0 ? kept : candidates;
 }
 
-/** A quote can recur (a repeated sentence, a one-word quote): the occurrence under the passage's
- * heading and inside its excerpt is the passage; when the clues cannot decide, the first. */
+/** A quote can recur (a repeated sentence, a one-word quote): the occurrence inside the located
+ * passage is it; without one, the occurrence under the passage's heading and inside its excerpt;
+ * when the clues cannot decide, the first. */
 function passageOccurrence(
-  rendered: RenderedFindText, occurrences: EditorFindMatch[], landing: SearchPassageLanding,
+  rendered: RenderedFindText, quoteOccurrences: EditorFindMatch[], landing: SearchPassageLanding,
+  passageInText: EditorFindMatch | null,
 ): EditorFindMatch {
+  const occurrences = passageInText
+    ? narrowedBy(quoteOccurrences, (occurrence) => passageInText.start <= occurrence.start && occurrence.end <= passageInText.end)
+    : quoteOccurrences;
   if (occurrences.length === 1) return occurrences[0];
   const wantedHeading = landing.heading === null ? null : collapseWhitespace(landing.heading).toLowerCase();
   const underHeading = narrowedBy(
@@ -109,14 +126,15 @@ function passageOccurrence(
   ))[0];
 }
 
-/** `null` when the quote is no longer in the note (it changed since the search). */
+/** `null` when the quote is no longer in the note (it changed since the search). `passageInText`
+ * is the passage located from its range (searchPassageRange), when that succeeded. */
 export function locatePassageFindTarget(
-  rendered: RenderedFindText, landing: SearchPassageLanding,
+  rendered: RenderedFindText, landing: SearchPassageLanding, passageInText: EditorFindMatch | null = null,
 ): PassageFindTarget | null {
   const quote = normalizeFindPattern(landing.quote);
   const quoteOccurrences = findLiteralMatches(rendered.text, quote);
   if (quoteOccurrences.length === 0) return null;
-  const passageQuote = passageOccurrence(rendered, quoteOccurrences, landing);
+  const passageQuote = passageOccurrence(rendered, quoteOccurrences, landing, passageInText);
   const preferredPattern = normalizeFindPattern(landing.findPattern);
   const offsetInQuote = preferredPattern ? quote.toLowerCase().indexOf(preferredPattern.toLowerCase()) : -1;
   const pattern = offsetInQuote >= 0 ? preferredPattern : quote;

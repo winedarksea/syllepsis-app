@@ -4,6 +4,7 @@ import { unlockedNote } from '../editor/editorTestFixtures';
 import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import { useStore } from '../lib/store';
 import type { NoteDto, TableData } from '../types';
+import { passageLocationOf } from '../test/passageLocationFixture';
 import { NotePeek } from './NotePeek';
 
 const mocks = vi.hoisted(() => ({
@@ -56,7 +57,7 @@ describe('NotePeek', () => {
   });
 
   describe('opened on a passage', () => {
-    const LANDING = { quote: 'Turn the pile again.', heading: null, excerpt: 'Turn the pile again.', findPattern: 'the pile' };
+    const LANDING = { quote: 'Turn the pile again.', heading: null, excerpt: 'Turn the pile again.', findPattern: 'the pile', passageLocation: null };
 
     it('marks and scrolls to that passage, and Open lands there too', async () => {
       mocks.getNote.mockResolvedValue({ ...PEEKED, body: 'Wet the pile. Turn the pile again.' });
@@ -70,6 +71,21 @@ describe('NotePeek', () => {
       expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(activeMatch);
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
       expect(useStore.getState().editorPassageLandingRequest).toEqual({ noteId: 'related-1', landing: LANDING });
+    });
+
+    it('marks the whole passage from its body range, with the match inside it', async () => {
+      const body = 'Wet the pile. Turn the pile again.';
+      mocks.getNote.mockResolvedValue({ ...PEEKED, body });
+      const landing = { ...LANDING, passageLocation: passageLocationOf(body, 'Turn the pile again.') };
+      render(<NotePeek noteId="related-1" fallbackTitle="Compost guide" onClose={() => {}} passageLanding={landing} />);
+      const passageMark = await waitFor(() => {
+        const mark = document.querySelector('mark.note-passage-landing');
+        expect(mark).not.toBeNull();
+        return mark!;
+      });
+      expect(passageMark.textContent).toBe('Turn the pile again.');
+      expect(passageMark.querySelector('.note-find-hit.active')?.textContent).toBe('the pile');
+      expect(screen.queryByText(/no longer in the note/)).toBeNull();
     });
 
     it('says so when the passage is gone', async () => {

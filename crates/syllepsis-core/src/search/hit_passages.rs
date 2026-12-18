@@ -9,6 +9,9 @@
 //!   to the query, and only while the note's passage set is fresh (cut from the current body).
 //!   A stale set would point at text that may no longer exist, so then there is none.
 //!
+//! Each passage also carries `passage_range`, its shown text's byte range in the body: the
+//! literal block's, or the meaning passage's blocks' from first to last.
+//!
 //! Called only for the hits a search returns (after `result_limit`), never for candidates, and it
 //! never feeds back into ranking.
 
@@ -18,10 +21,11 @@ use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::Embedding;
 use crate::markdown::{heading_spans, visible_heading_spans, HeadingSpan, SectionAnchor};
 use crate::search::passage_quotes::{literal_quote, meaning_quote};
+use crate::search::overlap::PassageRange;
 use crate::search::rendered_text_blocks::{
-    rendered_text_blocks, RenderedTextBlock, VisibleMarkdown,
+    rendered_text_blocks, CommentCutSide, RenderedTextBlock, VisibleMarkdown,
 };
-use crate::search::results::{PassageMatchKind, SearchHitPassage};
+use crate::search::results::{passage_fingerprint, PassageMatchKind, SearchHitPassage};
 use crate::search::snippet::excerpt_around_char;
 use crate::search::stopwords::without_search_stopwords;
 use crate::text::tokenize;
@@ -113,7 +117,7 @@ fn literal_passages(
     matching_blocks
         .into_iter()
         .filter_map(|(_, block, occurrences)| {
-            literal_passage(body, &block, &occurrences, content_terms, &headings)
+            literal_passage(body, &visible, &block, &occurrences, content_terms, &headings)
         })
         .take(max_passages)
         .collect()
@@ -122,6 +126,7 @@ fn literal_passages(
 /// `None` when nothing in the block can be quoted so that Find locates it.
 fn literal_passage(
     body: &str,
+    visible: &VisibleMarkdown,
     block: &RenderedTextBlock,
     occurrences: &[TermOccurrence],
     content_terms: &[String],
@@ -136,12 +141,15 @@ fn literal_passage(
         .chars()
         .count();
     let heading = nearest_heading(headings, block.byte_start);
+    let passage_range = passage_range_in_body(body, std::slice::from_ref(block), visible, 0);
     Some(SearchHitPassage {
         heading: heading.map(|anchor| anchor.text.clone()),
         heading_slug: heading.map(|anchor| anchor.slug.clone()),
         excerpt: excerpt_around_char(&block.text, center_char, content_terms),
         quote,
         match_kind: PassageMatchKind::Literal,
+        passage_fingerprint: fingerprint_of_range(body, passage_range),
+        passage_range,
     })
 }
 
@@ -162,7 +170,8 @@ fn meaning_passage(
     // Fresh passages were cut from this body, but a range that is not a char boundary here must
     // yield nothing rather than a panic or a quote of the wrong text.
     let passage_markdown = body.get(byte_start..best.byte_end as usize)?;
-    let mut blocks = rendered_text_blocks(&VisibleMarkdown::of(passage_markdown));
+    let passage_visible = VisibleMarkdown::of(passage_markdown);
+    let mut blocks = rendered_text_blocks(&passage_visible);
     // A passage usually opens with its section heading, which `heading` already names: quote
     // and excerpt the text under it, unless the passage is nothing but headings.
     if blocks.iter().any(|block| !block.is_heading) {
@@ -176,13 +185,53 @@ fn meaning_passage(
         .join(" ");
     let visible_headings = visible_heading_spans(body);
     let heading = nearest_heading(&visible_headings, byte_start);
+    let passage_range = passage_range_in_body(body, &blocks, &passage_visible, byte_start);
     Some(SearchHitPassage {
         heading: heading.map(|anchor| anchor.text.clone()),
         heading_slug: heading.map(|anchor| anchor.slug.clone()),
         excerpt: excerpt_around_char(&joined_text, 0, &[]),
         quote,
         match_kind: PassageMatchKind::Meaning,
+        passage_fingerprint: fingerprint_of_range(body, passage_range),
+        passage_range,
     })
+}
+
+/// The body byte range from the first shown character of `blocks` to the end of their last.
+/// `blocks` were parsed from `visible`, whose markdown starts at `markdown_start` in `body`.
+/// `None` when that is not a char-boundary range of `body` (never expected: parser offsets sit on
+/// boundaries) or does not fit in u32.
+fn passage_range_in_body(
+    body: &str,
+    blocks: &[RenderedTextBlock],
+    visible: &VisibleMarkdown,
+    markdown_start: usize,
+) -> Option<PassageRange> {
+    // Nested blocks (a list item and its sub-items) overlap, so take the extremes, not the ends
+    // of the first and last block.
+    let shown_start = blocks.iter().map(|block| block.shown_source.start).min()?;
+    let shown_end = blocks.iter().map(|block| block.shown_source.end).max()?;
+    // A comment cut at either edge lies outside the passage: it is not shown.
+    let mut byte_start = markdown_start + visible.note_offset(shown_start, CommentCutSide::After);
+    let mut byte_end = markdown_start + visible.note_offset(shown_end, CommentCutSide::Before);
+    let shown = body.get(byte_start..byte_end)?;
+    // Edge whitespace is not seen, and a code block's text ends with the newline before its
+    // closing fence: a client marking the range at its ends must not land on a fence line.
+    byte_start += shown.len() - shown.trim_start().len();
+    byte_end -= shown.len() - shown.trim_end().len();
+    if byte_start >= byte_end {
+        return None;
+    }
+    Some(PassageRange {
+        byte_start: u32::try_from(byte_start).ok()?,
+        byte_end: u32::try_from(byte_end).ok()?,
+    })
+}
+
+fn fingerprint_of_range(body: &str, range: Option<PassageRange>) -> Option<u32> {
+    let range = range?;
+    body.get(range.byte_start as usize..range.byte_end as usize)
+        .map(passage_fingerprint)
 }
 
 /// The last heading starting at or before `byte_offset`.

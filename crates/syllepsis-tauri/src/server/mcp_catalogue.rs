@@ -41,7 +41,7 @@ pub(crate) fn tools_list() -> Value {
         "tools": [
             {
                 "name": "search",
-                "description": "Full hybrid search (exact + BM25 + vector fused with RRF). Each hit carries its matching passages (heading, excerpt, quote) and, for imported notes, the source document.",
+                "description": "Full hybrid search (exact + BM25 + vector fused with RRF). Each hit carries its matching passages (heading, excerpt, quote, and passage_range: the UTF-8 byte range of the passage in the note body) and, for imported notes, the source document.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

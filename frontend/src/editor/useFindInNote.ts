@@ -2,10 +2,14 @@
 // match navigation (including selecting a source-mode match), the Cmd/Ctrl+F shortcut, and
 // opening on a Search passage (usePassageLanding). Each mode counts in the text it highlights in:
 // Source the raw markdown, Edit the Lexical text nodes (LexicalFindPlugin reports them), Read the
-// rendered text nodes (MarkdownRenderer reports them).
+// rendered text nodes (MarkdownRenderer reports them). A landed search passage stays marked in
+// Read mode while Find stays open on it: it answers "where was that", so it must not fade while
+// the reader is still looking, and closing Find is the reader's own "done". An edit drops it (the
+// range is for the markdown it was located in).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PassageFindTarget } from '../lib/searchPassageLanding';
+import type { RenderedPassageRange, SearchPassageArrival } from '../lib/searchPassageRange';
 import { APP_SHORTCUTS, useAppShortcut } from '../lib/appShortcuts';
 import type { NoteScreenMode } from '../types';
 import { centerTextareaSelection } from './EditorChrome';
@@ -88,7 +92,22 @@ export function useFindInNote({
     setFindHasNavigated(true);
     setFindNavigationRequest((request) => request + 1);
   }, []);
-  usePassageLanding({ noteId, bodyLoaded, renderedReadText, openFindAt });
+  const [landedPassage, setLandedPassage] = useState<RenderedPassageRange | null>(null);
+  const arrive = useCallback(({ findTarget, passageHighlight }: SearchPassageArrival) => {
+    if (findTarget) {
+      openFindAt(findTarget);
+    } else {
+      // The mark's lifetime is Find's (see above), so Find opens, unfocused, even with no match.
+      setFindOpenedForPassage(true);
+      setFindOpen(true);
+    }
+    setLandedPassage(passageHighlight);
+  }, [openFindAt]);
+  usePassageLanding({ noteId, bodyLoaded, renderedReadText, arrive });
+  useEffect(() => {
+    if (!findOpen) setLandedPassage(null);
+  }, [findOpen]);
+  const passageHighlight = landedPassage?.markdown === readModeText ? landedPassage : null;
 
   useEffect(() => {
     setFindIndex((current) => clampFindIndex(current, findMatchCount));
@@ -130,7 +149,9 @@ export function useFindInNote({
   };
 
   /** Spread onto Read mode's MarkdownRenderer. */
-  const readModeFindProps = { findPattern, findMatchIndex: findIndex, onRenderedText: reportRenderedReadText };
+  const readModeFindProps = {
+    findPattern, findMatchIndex: findIndex, onRenderedText: reportRenderedReadText, passageHighlight,
+  };
   /** Spread onto LexicalFindPlugin: it reports the text it selects matches in while Find is open. */
   const editModeFindProps = {
     activeMatch: activeFindMatch,

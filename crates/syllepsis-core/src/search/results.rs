@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::embeddings::AwaitingEmbeddingReason;
 use crate::model::{ClassificationKind, NoteStatus, ObjectType, SourceOrigin};
+use crate::search::overlap::PassageRange;
 use crate::search::overlap_scan::PairDirection;
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
@@ -81,8 +82,9 @@ pub enum PassageMatchKind {
     Meaning,
 }
 
-/// One place inside a hit's note worth opening at. Holds rendered text, never byte offsets:
-/// offsets in the markdown do not map onto what Read or Edit mode shows.
+/// One place inside a hit's note worth opening at. The texts are rendered text (what Read mode
+/// shows); `passage_range` is the one byte range, into the note's body, so a client can mark the
+/// passage exactly and read its markdown.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchHitPassage {
@@ -98,6 +100,32 @@ pub struct SearchHitPassage {
     /// literal passage.
     pub quote: String,
     pub match_kind: PassageMatchKind,
+    /// Byte range of the passage in the note's body (after frontmatter, as `NoteDto.body`), on
+    /// UTF-8 char boundaries: from the passage's first shown character to the end of its last.
+    /// Literal: the paragraph (heading, list item, table cell, code block) holding the match.
+    /// Meaning: the stored passage, less headings at its start or end. Block markers before the
+    /// first character (`## `, `- `) and closing markup after the last (`**`, `](url)`) lie
+    /// outside it, so widen to whole lines for the passage's full markdown. `None` when not
+    /// expressible (a body past 4 GiB); entries stored by older builds lack it.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub passage_range: Option<PassageRange>,
+    /// 32-bit FNV-1a of the UTF-8 bytes `passage_range` covered at search time; set with it. A
+    /// client checks it before trusting the range on a body that may have changed since: an edit
+    /// before the passage shifts every offset, one inside it changes the text.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub passage_fingerprint: Option<u32>,
+}
+
+/// 32-bit FNV-1a over `text`'s UTF-8 bytes: [`SearchHitPassage::passage_fingerprint`]. A change
+/// detector, not a security hash; simple enough to recompute byte for byte in any client.
+pub fn passage_fingerprint(text: &str) -> u32 {
+    const FNV_OFFSET_BASIS: u32 = 0x811c_9dc5;
+    const FNV_PRIME: u32 = 0x0100_0193;
+    text.bytes().fold(FNV_OFFSET_BASIS, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
+    })
 }
 
 /// Display relevance in [0, 1] from a hit's ranking signals: the "74%" on a search row and the

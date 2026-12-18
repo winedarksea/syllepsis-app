@@ -81,6 +81,8 @@ export default {
       const placement = await context.activeFindMatchPlacement();
       check('passage: active match is under its heading', placement?.heading === SECOND_PASSAGE_HEADING, JSON.stringify(placement));
       check('passage: active match is on screen', placement?.onScreen === true, JSON.stringify(placement));
+      const matchInsideMarkedPassage = await page.locator('main mark.note-passage-landing .note-find-hit.active').count();
+      check('passage: the whole passage is marked around the match', matchInsideMarkedPassage > 0, `${matchInsideMarkedPassage} marked matches`);
       await context.goBack();
       await shot('search-after-passage');
       check('search: query restored after Back from a passage', await context.searchInput().inputValue() === MOUNTING_ANGLE_PHRASE);

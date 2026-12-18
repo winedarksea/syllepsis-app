@@ -1,6 +1,7 @@
-// Search "Open here": once the body is rendered, Find opens on the passage's match without taking
-// focus, counted and highlighted in the rendered text; a passage no longer in the note opens
-// nothing and says so; Cmd/Ctrl+F then focuses the open Find bar.
+// Search "Open here": once the body is rendered, the passage is marked and Find opens on its match
+// without taking focus, counted and highlighted in the rendered text; a range the note no longer
+// fits lands by the quote alone; a passage no longer in the note opens nothing and says so;
+// Cmd/Ctrl+F then focuses the open Find bar.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
@@ -13,11 +14,16 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { useFindInNote } from './useFindInNote';
 import { PASSAGE_NO_LONGER_IN_NOTE_MESSAGE } from './usePassageLanding';
 import { FindBar, findMatchCountLabel } from './EditorChrome';
+import { renderMiniMarkdown } from '../test/miniMarkdownRenderer';
+import { passageLocationOf } from '../test/passageLocationFixture';
 
-/** Read mode's renderer output per markdown, as the backend would render it. */
+/** Read mode's renderer output per markdown, as the backend would render it; other markdown (the
+ * landing's sentinel-marked render) goes through the mini renderer. */
 const RENDERED_HTML = new Map<string, string>();
 vi.mock('../lib/api', () => ({
-  api: { renderNoteMarkdown: vi.fn(async ({ markdown }: { markdown: string }) => RENDERED_HTML.get(markdown) ?? '') },
+  api: {
+    renderNoteMarkdown: vi.fn(async ({ markdown }: { markdown: string }) => RENDERED_HTML.get(markdown) ?? renderMiniMarkdown(markdown)),
+  },
 }));
 
 const NOTE_ID = 'journal';
@@ -25,7 +31,7 @@ const BODY = '## Trial 14\n\nIts mounting angle slipped.\n\n## Trial 17\n\nCheck
 RENDERED_HTML.set(BODY, '<h2>Trial 14</h2>\n<p>Its mounting angle slipped.</p>\n<h2>Trial 17</h2>\n<p>Checked the mounting angle again.</p>');
 const SECOND_PASSAGE: SearchPassageLanding = {
   quote: 'Checked the mounting angle again.', heading: 'Trial 17',
-  excerpt: 'Checked the mounting angle again.', findPattern: 'mounting angle',
+  excerpt: 'Checked the mounting angle again.', findPattern: 'mounting angle', passageLocation: null,
 };
 // The raw markdown holds "angle" twice (link URL, sentence); the rendered page once.
 const BODY_WITH_LINK = 'See [source](https://example.com/angle).\n\n## Trial 17\n\nMounting angle was 30 degrees.\n';
@@ -74,8 +80,34 @@ describe('useFindInNote passage landing', () => {
     expect(useToastStore.getState().queuedToasts).toEqual([]);
   });
 
+  it('marks the whole passage and keeps the mark until Find closes', async () => {
+    requestLanding({ ...SECOND_PASSAGE, passageLocation: passageLocationOf(BODY, SECOND_PASSAGE.quote) });
+    const view = render(<ReadModeFind body={BODY} bodyLoaded />);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('2 of 2'));
+    const mark = await waitFor(() => {
+      const found = view.container.querySelector('mark.note-passage-landing');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(Array.from(view.container.querySelectorAll('mark.note-passage-landing')).map((piece) => piece.textContent).join(''))
+      .toBe('Checked the mounting angle again.');
+    expect(mark.querySelector('.note-find-hit.active')?.textContent).toBe('mounting angle');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await waitFor(() => expect(view.container.querySelector('mark.note-passage-landing')).toBeNull());
+  });
+
+  it('lands by the quote alone, unmarked, when the note changed since the search', async () => {
+    const staleLocation = { ...passageLocationOf(BODY, SECOND_PASSAGE.quote), fingerprint: 1 };
+    requestLanding({ ...SECOND_PASSAGE, passageLocation: staleLocation });
+    const view = render(<ReadModeFind body={BODY} bodyLoaded />);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('2 of 2'));
+    expect(view.container.querySelector('mark.note-passage-landing')).toBeNull();
+    expect(useToastStore.getState().queuedToasts).toEqual([]);
+  });
+
   it('counts in the rendered text, so a link URL holding the pattern does not shift the match', async () => {
-    requestLanding({ quote: 'Mounting angle was 30 degrees.', heading: 'Trial 17', excerpt: 'Mounting angle was 30 degrees.', findPattern: 'angle' });
+    requestLanding({ quote: 'Mounting angle was 30 degrees.', heading: 'Trial 17', excerpt: 'Mounting angle was 30 degrees.', findPattern: 'angle', passageLocation: null });
     const view = render(<ReadModeFind body={BODY_WITH_LINK} bodyLoaded />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1 of 1'));
     expect(view.container.querySelector('.note-find-hit.active')?.parentElement?.textContent)

@@ -467,6 +467,15 @@
   background: var(--color-accent);
   color: var(--color-text-inverse);
 }
+/* A search passage opened from Search or a peek: moss, not the accent blue of find hits, so the
+   passage reads as a band with the matched word (a find hit) standing out inside it. */
+.note-passage-landing {
+  background: color-mix(in srgb, var(--color-secondary) 34%, transparent);
+  color: inherit;
+  border-radius: var(--radius-sm);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 
 .editor-advanced-meta {
   margin-top: var(--sp-3);

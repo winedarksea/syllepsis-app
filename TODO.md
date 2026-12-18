@@ -572,7 +572,6 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 
 ## Design notes (no code yet)
 - **Connections sheet.** One phone sheet for a note's related notes, links and backlinks, replacing the Related strip and rail on phones.
-- **Exact passage locator.** Land on the exact matched passage (char range), not just the heading slug, so Read mode can highlight it.
 - **Android "Add source".** A source flow that works without WASM plugins (share-sheet text, or a native PDF text extractor).
 - **Separate row editor** for wide tables on phones: one row as a form.
 - **Optional gestures:** board swipe between columns, long-press to select in the Notebox.
@@ -628,3 +627,9 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - A pan redraws every node and cluster outline each frame (`GraphCanvas.tsx`); only the edges are memoized.
 - Graph on the A03s with the 1,570-note stress book (about 15,000 similarity lines): a redraw takes 0.05–2 s while notes are being indexed (over 20 s before `stroke-opacity`). Drawing the similarity lines on a canvas, or fewer of them, would make it smooth.
 - After Back from a new linked note, the phone keyboard stays closed until you tap, though the caret is in place.
+
+# EXACT PASSAGE LANDING (2026-12-17, branch search/exact-passage-highlight)
+Built: opening a found passage (Search, Peek, quick lookup, collected list) marks the whole passage in Read and scrolls it to the middle, with Find's "n of m" on the match inside it. Core sends `SearchHitPassage.passage_range` (body bytes, first to last shown character; literal = the matching block, meaning = the stored passage less edge headings) and `passage_fingerprint` (FNV-1a of those bytes). The frontend checks the fingerprint, renders the body again with two private-use sentinels at the range ends, and maps them into Read's text (`lib/searchPassageRange.ts`). Any miss falls back to the quote-only landing. The mark lasts until Find closes or the note is edited.
+
+**Not verified:** on a device, in WKWebView or the Android WebView, or against a real book (unit tests and the mocked e2e only). The second render on landing has not been timed on the A03s.
+**Known misses (fall back to the quote):** a range end inside a `||cloze||` or an `@mention`; a body already holding U+E000/U+E001; any edit to or before the passage since the search; collected entries saved before this change.

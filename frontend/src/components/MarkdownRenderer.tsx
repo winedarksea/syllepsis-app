@@ -5,6 +5,8 @@ import { sanitizeNoteHtml } from '../lib/sanitize';
 import { routeRenderedLinkClick } from './renderedLinkClicks';
 import { findLiteralMatches } from '../editor/find';
 import { collectRenderedTextNodes, readRenderedFindText, type RenderedFindText } from '../editor/renderedFindText';
+import { markRenderedPassage, scrollPassageIntoView } from '../editor/passageHighlightMarks';
+import type { RenderedPassageRange } from '../lib/searchPassageRange';
 
 interface Props {
   markdown: string;
@@ -16,10 +18,13 @@ interface Props {
   onRenderedText?: (rendered: RenderedFindText) => void;
   /** Called after rendered HTML (not the empty placeholder) is put on screen. */
   onRendered?: () => void;
+  /** A search passage to mark (ignored unless rendered from this markdown); scrolled to once. */
+  passageHighlight?: RenderedPassageRange | null;
 }
 
 export function MarkdownRenderer({
   markdown, className, findPattern, findMatchIndex = 0, onMatchCount, onRendered, onRenderedText,
+  passageHighlight = null,
 }: Props) {
   const { openEditor } = useStore();
   // Null until the first render returns, so the empty placeholder never counts as rendered. The
@@ -30,6 +35,8 @@ export function MarkdownRenderer({
   const onRenderedTextRef = useRef(onRenderedText);
   onRenderedTextRef.current = onRenderedText;
   const containerRef = useRef<HTMLDivElement>(null);
+  // The passage last scrolled to: later passes (Find's next match) scroll to the match instead.
+  const scrolledPassageRef = useRef<RenderedPassageRange | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,13 +55,20 @@ export function MarkdownRenderer({
       onRenderedRef.current?.();
       onRenderedTextRef.current?.(readRenderedFindText(container, rendered.markdown));
     }
+    // Before the find hits, which then nest inside the passage marks.
+    const passageMarks = passageHighlight && rendered?.markdown === passageHighlight.markdown
+      ? markRenderedPassage(container, passageHighlight.start, passageHighlight.end)
+      : [];
     const matchCount = highlightLiteralMatches(container, findPattern ?? '', findMatchIndex);
     onMatchCount?.(matchCount);
-    if (!matchCount) return;
-
-    const active = container.querySelector<HTMLElement>('.note-find-hit.active');
+    const active = matchCount ? container.querySelector<HTMLElement>('.note-find-hit.active') : null;
+    if (passageMarks.length > 0 && scrolledPassageRef.current !== passageHighlight) {
+      scrolledPassageRef.current = passageHighlight;
+      scrollPassageIntoView(passageMarks, active);
+      return;
+    }
     active?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-  }, [findMatchIndex, findPattern, rendered, onMatchCount]);
+  }, [findMatchIndex, findPattern, rendered, onMatchCount, passageHighlight]);
 
   return (
     <div

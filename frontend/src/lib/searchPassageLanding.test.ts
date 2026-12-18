@@ -39,6 +39,15 @@ describe('findPatternForPassage', () => {
   });
 });
 
+describe('searchPassageLanding', () => {
+  it('carries the body range with its fingerprint, and none for an entry stored without them', () => {
+    const range = { byte_start: 4, byte_end: 20 };
+    const located = { ...literal('Trial 17', 'Checked it.'), passage_range: range, passage_fingerprint: 7 };
+    expect(searchPassageLanding('checked', located).passageLocation).toEqual({ range, fingerprint: 7 });
+    expect(searchPassageLanding('checked', literal('Trial 17', 'Checked it.')).passageLocation).toBeNull();
+  });
+});
+
 describe('locatePassageFindTarget', () => {
   it('lands on the query match inside the second passage ("2 of 2")', () => {
     const landing = searchPassageLanding('mounting angle', literal('Trial 17', 'Checked the mounting angle again after Trial 14.'));
@@ -89,13 +98,21 @@ describe('locatePassageFindTarget', () => {
     expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'Größe', matchIndex: 0 });
   });
 
+  it('picks the quote occurrence inside the located passage over the heading and excerpt clues', () => {
+    const note = rendered('<h2>Log</h2><p>Level the bracket.</p><p>Level the bracket.</p>');
+    const landing = searchPassageLanding('bracket', literal('Log', 'Level the bracket.'));
+    const secondParagraph = { start: note.text.lastIndexOf('Level'), end: note.text.length };
+    expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'bracket', matchIndex: 0 });
+    expect(locatePassageFindTarget(note, landing, secondParagraph)).toEqual({ pattern: 'bracket', matchIndex: 1 });
+  });
+
   it('returns null when the quote is no longer in the note (stale passage)', () => {
     const landing = searchPassageLanding('mounting angle', literal('Trial 17', 'A sentence since deleted mounting angle.'));
     expect(locatePassageFindTarget(JOURNAL, landing)).toBeNull();
   });
 
   it('uses the quote itself when the prefilled pattern is not in it', () => {
-    const landing = { quote: 'Nothing to report.', heading: 'Trial 15', excerpt: 'Nothing to report.', findPattern: 'absent' };
+    const landing = { quote: 'Nothing to report.', heading: 'Trial 15', excerpt: 'Nothing to report.', findPattern: 'absent', passageLocation: null };
     expect(locatePassageFindTarget(JOURNAL, landing)).toEqual({ pattern: 'Nothing to report.', matchIndex: 0 });
   });
 });

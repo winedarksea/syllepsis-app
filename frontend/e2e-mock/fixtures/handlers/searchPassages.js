@@ -6,7 +6,12 @@
 // is its own block, excerpts drop emphasis and code marks, and a sentence holding markup is not
 // quoted (core never quotes across markup), so the quote falls back to the matched word.
 // heading_slug uses the shared rule (uniqueHeadingSlugs) counted over the note's headings.
+// passage_range covers the block's source text (core stops short of closing markup; the mock does
+// not), with core's fingerprint, so Read marks the passage as it does against core.
 import { uniqueHeadingSlugs } from '../../../src/lib/noteLinks.ts';
+import { passageFingerprint } from '../../../src/lib/passageFingerprint.ts';
+
+const utf8Encoder = new TextEncoder();
 
 // Core's search.max_passages_per_hit default.
 const MAX_PASSAGES_PER_HIT = 2;
@@ -31,7 +36,8 @@ function contentTerms(query) {
   return [...new Set(terms)].sort();
 }
 
-/** Paragraph blocks in reading order with the heading (and its slug) above each. */
+/** Paragraph blocks in reading order with the heading (and its slug) above each, and where each
+ * block's text starts in the body. */
 function paragraphBlocks(body) {
   const paragraphs = body.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
   const headingSlugs = uniqueHeadingSlugs(paragraphs.map((text) => HEADING_LINE.exec(text)?.[1]).filter((text) => text !== undefined));
@@ -39,6 +45,7 @@ function paragraphBlocks(body) {
   let heading = null;
   let headingSlug = null;
   let headingIndex = -1;
+  let cursor = 0;
   for (const text of paragraphs) {
     const headingMatch = HEADING_LINE.exec(text);
     if (headingMatch) {
@@ -49,7 +56,11 @@ function paragraphBlocks(body) {
     const lines = text.split('\n');
     const isList = lines.every((line) => LIST_ITEM_MARKER.test(line));
     const blockTexts = headingMatch ? [headingMatch[1]] : isList ? lines.map((line) => line.replace(LIST_ITEM_MARKER, '')) : [text];
-    for (const blockText of blockTexts) blocks.push({ text: blockText, heading, headingSlug });
+    for (const blockText of blockTexts) {
+      const start = body.indexOf(blockText, cursor);
+      cursor = start + blockText.length;
+      blocks.push({ text: blockText, heading, headingSlug, start });
+    }
   }
   return blocks;
 }
@@ -105,7 +116,12 @@ export function literalPassages(body, query) {
       const sentence = sentenceAround(block.text, first.start, first.end);
       const quote = /[*_`[\]]/.test(sentence) ? block.text.slice(first.start, first.end) : sentence;
       const excerpt = excerptAround(block.text, first.start).replace(INLINE_MARKUP, '');
-      return { heading: block.heading, heading_slug: block.headingSlug, excerpt, quote, match_kind: 'literal' };
+      const byteStart = utf8Encoder.encode(body.slice(0, block.start)).length;
+      return {
+        heading: block.heading, heading_slug: block.headingSlug, excerpt, quote, match_kind: 'literal',
+        passage_range: { byte_start: byteStart, byte_end: byteStart + utf8Encoder.encode(block.text).length },
+        passage_fingerprint: passageFingerprint(block.text),
+      };
     })
     .filter((passage) => body.includes(passage.quote))
     .slice(0, MAX_PASSAGES_PER_HIT);
