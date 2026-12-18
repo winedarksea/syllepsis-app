@@ -105,7 +105,10 @@ fn text_comparison_marks_a_changed_value_in_both_texts() {
     let draft = "The bracket held at 12° after the retest.";
     let compared = compare_text_wording(passage, draft);
     assert_eq!(compared.compared_first_words_only, None);
-    assert_eq!(compared.comparison.relation, WordingRelation::DifferentValues);
+    assert_eq!(
+        compared.comparison.relation,
+        WordingRelation::DifferentValues
+    );
     let difference = compared.comparison.most_telling_difference().unwrap();
     assert_eq!(slice(passage, difference.own_range), "10°");
     assert_eq!(slice(draft, difference.other_range), "12°");

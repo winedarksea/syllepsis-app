@@ -4,8 +4,9 @@
 // Source the raw markdown, Edit the Lexical text nodes (LexicalFindPlugin reports them), Read the
 // rendered text nodes (MarkdownRenderer reports them). A landed search passage stays marked in
 // Read mode while Find stays open on it: it answers "where was that", so it must not fade while
-// the reader is still looking, and closing Find is the reader's own "done". An edit drops it (the
-// range is for the markdown it was located in).
+// the reader is still looking, and closing Find is the reader's own "done". With no match to open
+// Find on, Find stays closed (an empty or earlier pattern would be noise) and the mark lasts until
+// Find is next opened and closed. An edit drops it (the range is for the markdown it was located in).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PassageFindTarget } from '../lib/searchPassageLanding';
@@ -93,19 +94,18 @@ export function useFindInNote({
     setFindNavigationRequest((request) => request + 1);
   }, []);
   const [landedPassage, setLandedPassage] = useState<RenderedPassageRange | null>(null);
+  // Whether closing Find ends the mark: from the landing's own Find, or once Find opens after a
+  // landing that left it closed.
+  const findClosingEndsMarkRef = useRef(true);
   const arrive = useCallback(({ findTarget, passageHighlight }: SearchPassageArrival) => {
-    if (findTarget) {
-      openFindAt(findTarget);
-    } else {
-      // The mark's lifetime is Find's (see above), so Find opens, unfocused, even with no match.
-      setFindOpenedForPassage(true);
-      setFindOpen(true);
-    }
+    findClosingEndsMarkRef.current = findTarget !== null;
+    if (findTarget) openFindAt(findTarget);
     setLandedPassage(passageHighlight);
   }, [openFindAt]);
   usePassageLanding({ noteId, bodyLoaded, renderedReadText, arrive });
   useEffect(() => {
-    if (!findOpen) setLandedPassage(null);
+    if (findOpen) findClosingEndsMarkRef.current = true;
+    else if (findClosingEndsMarkRef.current) setLandedPassage(null);
   }, [findOpen]);
   const passageHighlight = landedPassage?.markdown === readModeText ? landedPassage : null;
 

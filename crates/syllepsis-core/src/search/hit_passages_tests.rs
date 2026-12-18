@@ -393,6 +393,15 @@ fn code_block_and_table_cell_ranges_cover_only_their_text() {
 }
 
 #[test]
+fn a_literal_range_starting_or_ending_on_inline_code_leaves_its_backticks_out() {
+    let body = "`torque` is set by `` spec`s ``\n\nNext.";
+    assert_eq!(
+        literal_ranges(body, "torque"),
+        vec!["torque` is set by `` spec`s"]
+    );
+}
+
+#[test]
 fn a_meaning_range_covers_the_passage_below_its_heading() {
     let vectors = journal_passage_vectors();
     let query = Embedding::new(vec![0.1, 0.9, 0.0]).normalized();

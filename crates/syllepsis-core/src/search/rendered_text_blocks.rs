@@ -68,9 +68,9 @@ impl VisibleMarkdown {
             CommentCutSide::Before => self.comment_cuts.partition_point(|&cut| cut < offset),
             CommentCutSide::After => self.comment_cuts.partition_point(|&cut| cut <= offset),
         };
-        let removed_before = cuts_counted
-            .checked_sub(1)
-            .map_or(0, |last_counted| self.removed_bytes_through_cut[last_counted]);
+        let removed_before = cuts_counted.checked_sub(1).map_or(0, |last_counted| {
+            self.removed_bytes_through_cut[last_counted]
+        });
         offset + removed_before
     }
 
@@ -228,7 +228,7 @@ pub(crate) fn rendered_text_blocks(visible: &VisibleMarkdown) -> Vec<RenderedTex
             }
             Event::Code(code) => {
                 if let Some(open) = open_blocks.last_mut() {
-                    open.note_shown_source(&range);
+                    open.note_shown_source(&code_span_content(markdown, &range, &code));
                     open.close_run();
                     let start = open.block.text.len();
                     open.block.text.push_str(&code);
@@ -278,6 +278,25 @@ fn with_escaping_backslash(markdown: &str, text_source: &Range<usize>) -> Range<
         text_source.start - 1..text_source.end
     } else {
         text_source.clone()
+    }
+}
+
+/// The source of a code span's shown text, without its backtick fences (pulldown's range
+/// includes them), so a passage starting or ending on code starts or ends on a shown character.
+fn code_span_content(markdown: &str, span_source: &Range<usize>, code: &str) -> Range<usize> {
+    let source = &markdown[span_source.clone()];
+    let fence_length = source.len() - source.trim_start_matches('`').len();
+    let inner_start = span_source.start + fence_length;
+    let inner = inner_start
+        ..span_source
+            .end
+            .saturating_sub(fence_length)
+            .max(inner_start);
+    // Exact where the content is verbatim; a normalised one (a line break, a padding space) keeps
+    // the whole inside of the fences.
+    match markdown[inner.clone()].find(code) {
+        Some(offset) if !code.is_empty() => inner.start + offset..inner.start + offset + code.len(),
+        _ => inner,
     }
 }
 
@@ -386,8 +405,14 @@ mod tests {
         assert_eq!(visible.note_offset(0, CommentCutSide::Before), 0);
         assert_eq!(visible.note_offset(0, CommentCutSide::After), 5);
         let cut = "The pump ".len();
-        assert_eq!(&markdown[..visible.note_offset(cut, CommentCutSide::Before)], "%%a%%The pump ");
-        assert_eq!(&markdown[visible.note_offset(cut, CommentCutSide::After)..], " failed.");
+        assert_eq!(
+            &markdown[..visible.note_offset(cut, CommentCutSide::Before)],
+            "%%a%%The pump "
+        );
+        assert_eq!(
+            &markdown[visible.note_offset(cut, CommentCutSide::After)..],
+            " failed."
+        );
         assert_eq!(
             visible.note_offset(visible.text.len(), CommentCutSide::Before),
             markdown.len()
@@ -402,7 +427,7 @@ mod tests {
             .iter()
             .map(|block| &markdown[block.shown_source.clone()])
             .collect();
-        assert_eq!(shown, vec!["Title", "task *done* `x`"]);
+        assert_eq!(shown, vec!["Title", "task *done* `x"]);
         assert_eq!(blocks[1].text, "task done x");
     }
 

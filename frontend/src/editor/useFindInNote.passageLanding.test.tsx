@@ -97,6 +97,17 @@ describe('useFindInNote passage landing', () => {
     await waitFor(() => expect(view.container.querySelector('mark.note-passage-landing')).toBeNull());
   });
 
+  it('marks a passage whose quote is not on the page with Find left closed, until Find opens and closes', async () => {
+    requestLanding({ ...SECOND_PASSAGE, quote: 'A sentence the page does not show.', passageLocation: passageLocationOf(BODY, SECOND_PASSAGE.quote) });
+    const view = render(<ReadModeFind body={BODY} bodyLoaded />);
+    await waitFor(() => expect(view.container.querySelector('mark.note-passage-landing')?.textContent).toBe(SECOND_PASSAGE.quote));
+    expect(screen.queryByLabelText('Find in note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    expect(view.container.querySelector('mark.note-passage-landing')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await waitFor(() => expect(view.container.querySelector('mark.note-passage-landing')).toBeNull());
+  });
+
   it('lands by the quote alone, unmarked, when the note changed since the search', async () => {
     const staleLocation = { ...passageLocationOf(BODY, SECOND_PASSAGE.quote), fingerprint: 1 };
     requestLanding({ ...SECOND_PASSAGE, passageLocation: staleLocation });

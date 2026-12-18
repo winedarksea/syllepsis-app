@@ -20,8 +20,8 @@ use std::ops::Range;
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::Embedding;
 use crate::markdown::{heading_spans, visible_heading_spans, HeadingSpan, SectionAnchor};
-use crate::search::passage_quotes::{literal_quote, meaning_quote};
 use crate::search::overlap::PassageRange;
+use crate::search::passage_quotes::{literal_quote, meaning_quote};
 use crate::search::rendered_text_blocks::{
     rendered_text_blocks, CommentCutSide, RenderedTextBlock, VisibleMarkdown,
 };
@@ -117,7 +117,14 @@ fn literal_passages(
     matching_blocks
         .into_iter()
         .filter_map(|(_, block, occurrences)| {
-            literal_passage(body, &visible, &block, &occurrences, content_terms, &headings)
+            literal_passage(
+                body,
+                &visible,
+                &block,
+                &occurrences,
+                content_terms,
+                &headings,
+            )
         })
         .take(max_passages)
         .collect()
