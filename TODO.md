@@ -449,7 +449,8 @@ Branch `ux/review-wave-2026-12-13`, merged to main (not pushed). Plan: `~/.claud
 Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, light and dark). Not checked in the desktop app or on the A03s.
 
 **Defaults chosen in the plan (change them if they are wrong):**
-- Reopening a Done or Cancelled task clears `dates.completed`, and no history is kept.
+- Reopening a Done or Cancelled task clears `dates.completed`, and no history is kept. **Confirmed 2026-12-17**, on condition that a reopening is hard to do by accident: a reopening from the Tasks list, board (menu, drag, phone Move) or a Notebox row now shows "Reopened “title”" with Undo, which restores the status and the exact earlier dates (`undo_task_reopening`, refused if the task changed since). The editor's property strip has no toast.
+- The completion log has an "Include archived" toggle (off by default, not persisted), built 2026-12-17: archived tasks are listed with an "Archived" tag; hidden, category-hidden and trashed notes stay out.
 - "Todo archive (days)" only folds tasks in the display and never writes notes.
 - Import drafts are stashed in memory per book, never in localStorage.
 - Arrange has Move up, Move down, Move… and Undo, with no drag.
@@ -590,9 +591,9 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - **Permanent collections** (p9). The review asks to validate demand with the temporary list first.
 
 **Decisions to confirm:**
-- PIN-locking a note deletes its open questions, after a warning, because their text may quote the note.
-- A mouse click in Book View opens the note after 350 ms, so that a double-click can select a word.
-- The collected list is kept in memory only and is lost on restart.
+- PIN-locking a note deletes its open questions, after a warning, because their text may quote the note. **Confirmed 2026-12-17.**
+- A mouse click in Book View opens the note after 350 ms, so that a double-click can select a word. **Confirmed for now 2026-12-17.**
+- The collected list is kept in memory only and is lost on restart. Still undecided (2026-12-17).
 - "Keep all as reference" at import is off by default.
 - A new note whose only edit was removing its category is kept, not discarded.
 

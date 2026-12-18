@@ -106,3 +106,30 @@
   margin-block-end: var(--sp-3);
   padding-inline: var(--list-gutter);
 }
+
+.bv-completion-log__include-archived {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-block-end: var(--sp-3);
+  padding-inline: var(--list-gutter);
+  cursor: pointer;
+}
+
+.bv-completion-log__include-archived input {
+  inline-size: 1em;
+  block-size: 1em;
+  accent-color: var(--color-accent);
+}
+
+/* Same shape as .note-badge; neutral, since archived says where a note sits, not how it is. */
+.bv-completion-log__archived-tag {
+  align-self: flex-start;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--sp-2);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-raised);
+  white-space: nowrap;
+}

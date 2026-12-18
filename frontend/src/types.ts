@@ -262,6 +262,7 @@ export type { TaskContinuationRecord } from './generated/TaskContinuationRecord'
 export type { TaskEntry } from './generated/TaskEntry';
 export type { FinishTaskWithFollowUpOutcome } from './generated/FinishTaskWithFollowUpOutcome';
 export type { FinishTaskWithFollowUpRequest } from './generated/FinishTaskWithFollowUpRequest';
+export type { UndoTaskReopeningRequest } from './generated/UndoTaskReopeningRequest';
 export type { TaskHistoryDay } from './generated/TaskHistoryDay';
 export type { TaskHistoryEntry } from './generated/TaskHistoryEntry';
 export type { TaskHistoryEventKind } from './generated/TaskHistoryEventKind';

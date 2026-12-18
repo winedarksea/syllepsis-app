@@ -71,6 +71,11 @@ pub struct TaskEntry {
     /// Finished at least `cleanup.todo_archive_days` ago. Display-only: the UI folds these under
     /// "Archived (n)"; nothing is written to the note because of it.
     pub aged_out: bool,
+    /// The note is archived (`lifecycle.archived`), unrelated to `aged_out`. Only the completion
+    /// log asked to include archived tasks lists such entries; every other listing leaves them out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub archived: bool,
 }
 
 impl TaskEntry {
@@ -107,6 +112,7 @@ impl TaskEntry {
                 today,
                 todo_archive_days,
             ),
+            archived: note.metadata.lifecycle.archived,
         }
     }
 }

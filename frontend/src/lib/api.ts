@@ -30,7 +30,7 @@ import type {
   SearchApiOverview,
   ApiSearchHit,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
-  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome, UnfinishedFollowUp, WordingComparison,
+  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome, UndoTaskReopeningRequest, UnfinishedFollowUp, WordingComparison,
   ImportBatchSummary,
   NoteChecklist, SavedChecklistItem, CreateOpenQuestionRequest, OpenQuestion,
 } from '../types';
@@ -160,9 +160,14 @@ export const api = {
    * first; `aged_out` is measured against `todayDate` (the user's local day). A whole-book read. */
   taskList: (todayDate: string = localDateString(), scope: TaskListScope = 'tasks') =>
     invoke<TaskEntry[]>('task_list', { todayDate, scope }),
-  /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
-  completionLog: (todayDate: string = localDateString()) =>
-    invoke<CompletionLog>('completion_log', { todayDate }),
+  /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled.
+   * `includeArchived` adds archived tasks (marked `archived`); hidden and trashed ones never. */
+  completionLog: (todayDate: string = localDateString(), includeArchived = false) =>
+    invoke<CompletionLog>('completion_log', { todayDate, includeArchived }),
+  /** Put a task just reopened back with its own status and dates. Rejects (nothing written) when
+   * the task changed after the reopening. */
+  undoTaskReopening: (request: UndoTaskReopeningRequest) =>
+    invoke<NoteDto>('undo_task_reopening', { request }),
   /** Create the follow-up to-do, then mark the task done. Resend the same request (same
    * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
   /** The follow-up an interrupted finish saved without closing `originalId`, or null. Reads every note. */

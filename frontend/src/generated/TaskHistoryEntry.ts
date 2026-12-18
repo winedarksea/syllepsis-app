@@ -9,4 +9,8 @@ title: string, event: TaskHistoryEventKind,
 /**
  * Where the work went, for a handoff.
  */
-follow_up_id?: string | null, };
+follow_up_id?: string | null, 
+/**
+ * As in [`super::TaskEntry::archived`].
+ */
+archived?: boolean, };

@@ -6,7 +6,9 @@ import { useRef, useState } from 'react';
 import type { DragEvent, PointerEvent } from 'react';
 import { TASK_BOARD_COLUMNS, type TaskBoardColumnId } from './taskModel';
 
-/** Below this the pointer is still a tap on the handle, not a drag. */
+/** Below this the pointer is still a tap on the handle, not a drag. Not raised for Done and
+ * Cancelled cards: a drag starts only on the handle (phones have none) and moves a card only when
+ * it ends over another column, and a reopening it causes offers Undo (taskReopeningUndo). */
 const POINTER_DRAG_START_DISTANCE_PX = 6;
 export const TASK_DROP_COLUMN_ATTRIBUTE = 'data-task-drop-column';
 

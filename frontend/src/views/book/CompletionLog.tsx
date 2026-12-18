@@ -2,7 +2,8 @@
 // first, then done tasks with no completion date, then cancelled work on its own. Read-only: a
 // row opens its note; statuses change in Tasks. Reopening a task clears its completion date, so
 // "Completed" lists only work that is complete now; "History" keeps every finish, handoff and
-// reopening (TaskHistoryList).
+// reopening (TaskHistoryList). "Include archived" (off by default, for this visit only, like the
+// Notebox's) adds archived tasks, tagged: archiving is how finished work is usually cleared away.
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
@@ -14,6 +15,7 @@ import type { CompletionLog as CompletionLogData, TaskEntry } from '../../types'
 import { TaskHandoffLines } from '../tasks/TaskHandoffLines';
 import { TaskHistoryList } from '../tasks/TaskHistoryList';
 import { taskDisplayTitle } from '../tasks/taskModel';
+import { ArchivedTaskTag } from './ArchivedTaskTag';
 import './BookArrange.css';
 
 const COMPLETION_LOG_GROUP_LABELS = {
@@ -41,16 +43,17 @@ type CompletionLogLoad =
 export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => void }) {
   const [load, setLoad] = useState<CompletionLogLoad>({ status: 'loading' });
   const [listing, setListing] = useState<CompletionLogListing>('completed');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  // The shown log stays while the toggle rereads, so the toggle (and its focus) stays put.
   useEffect(() => {
     let cancelled = false;
-    api.completionLog()
+    api.completionLog(undefined, includeArchived)
       .then((log) => { if (!cancelled) setLoad({ status: 'ready', log }); })
       .catch((error: unknown) => { if (!cancelled) setLoad({ status: 'failed', error: describeError(error) }); });
     return () => { cancelled = true; };
-  }, []);
+  }, [includeArchived]);
 
   if (load.status === 'loading') return <div className="bv-state" role="status">Loading completion log…</div>;
-  if (load.status === 'failed') return <DescribedErrorMessage className="bv-state bv-error" error={load.error} />;
   return (
     <section className="bv-completion-log list-row-column" aria-label="Completion log">
       <SegmentedChoice
@@ -61,10 +64,19 @@ export function CompletionLog({ onOpenNote }: { onOpenNote: (noteId: string) => 
         value={listing}
         onChange={setListing}
       />
+      <label className="bv-completion-log__include-archived">
+        <input
+          type="checkbox"
+          checked={includeArchived}
+          onChange={(event) => setIncludeArchived(event.target.checked)}
+        />
+        Include archived
+      </label>
       <p className="bv-completion-log__intro">{COMPLETION_LOG_INTROS[listing]}</p>
-      {listing === 'history'
+      {load.status === 'failed' && <DescribedErrorMessage className="bv-state bv-error" error={load.error} />}
+      {load.status === 'ready' && (listing === 'history'
         ? <TaskHistoryList history={load.log.history} onOpenNote={onOpenNote} />
-        : <CompletedTasks log={load.log} onOpenNote={onOpenNote} />}
+        : <CompletedTasks log={load.log} onOpenNote={onOpenNote} />)}
     </section>
   );
 }
@@ -113,6 +125,7 @@ function CompletionLogGroup({ title, tasks, showCompletionDate = false, onOpenNo
           <li key={task.id} className="list-row">
             <button type="button" className="list-row__body" onClick={() => onOpenNote(task.id)}>
               <span className="list-row__title">{taskDisplayTitle(task)}</span>
+              {task.archived && <ArchivedTaskTag />}
               {showCompletionDate && task.completed && (
                 <span className="list-row__meta-line">
                   <time className="list-row__date" dateTime={task.completed}>{formatDateTime(task.completed, 'day')}</time>

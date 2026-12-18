@@ -303,7 +303,7 @@ fn history_keeps_the_finish_the_handoff_and_the_reopening_apart_and_survives_an_
     set_note_workflow_status(&book, &task.id, Some(NoteStatus::Open), TODAY).unwrap();
     set_body(&book, &task.id, "- [ ] typed after reopening\n");
 
-    let log = completion_log(&book, TODAY).unwrap();
+    let log = completion_log(&book, TODAY, false).unwrap();
     assert!(log.days.is_empty(), "reopened work is not complete now");
     assert_eq!(log.history.len(), 1);
     assert_eq!(log.history[0].date.to_string(), TODAY);

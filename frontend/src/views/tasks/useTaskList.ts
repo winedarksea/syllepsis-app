@@ -1,6 +1,6 @@
-// Loads the Tasks view's entries and applies status changes. The last list is kept per book and
-// scope in memory, so returning from a note shows it at once (and the remembered scroll position
-// has something to land on) while a fresh read replaces it.
+// Loads the Tasks view's entries and applies status changes (a reopening offers Undo). The last
+// list is kept per book and scope in memory, so returning from a note shows it at once (and the
+// remembered scroll position has something to land on) while a fresh read replaces it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -8,7 +8,8 @@ import { localDateString } from '../../lib/localDate';
 import { useStore } from '../../lib/store';
 import { showErrorToast } from '../../lib/toastStore';
 import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry, TaskListScope } from '../../types';
-import { isFinishedTask } from './taskModel';
+import { isFinishedTask, taskDisplayTitle } from './taskModel';
+import { offerUndoIfReopened } from './taskReopeningUndo';
 
 interface CachedTaskList {
   bookPath: string;
@@ -64,6 +65,9 @@ export interface TaskListState {
 export function useTaskList(scope: TaskListScope): TaskListState {
   const bookPath = useStore((state) => state.book?.path ?? null);
   const [tasks, setTasks] = useState<TaskEntry[] | null>(() => cachedTasksFor(bookPath, scope));
+  // The entries as shown, for a status change to know what it is changing from.
+  const shownTasksRef = useRef(tasks);
+  useEffect(() => { shownTasksRef.current = tasks; }, [tasks]);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const requestSequence = useRef(0);
@@ -120,15 +124,25 @@ export function useTaskList(scope: TaskListScope): TaskListState {
 
   const changeTaskStatus = useCallback(async (taskId: string, status: NoteStatus | null) => {
     const listKeyAtStart = shownListKey(bookPath, scope);
-    setBusyTaskId(taskId);
-    try {
-      const saved = await api.setNoteWorkflowStatus(taskId, status, localDateString());
-      // The scope or book changed meanwhile: the list on screen is another one, already being
-      // read fresh by the effect, so patching or rereading under the old scope would replace it.
+    const before = shownTasksRef.current?.find((task) => task.id === taskId);
+    // The scope or book changed meanwhile: the list on screen is another one, already being read
+    // fresh by the effect, so patching or rereading under the old scope would replace it.
+    const showSaved = (saved: NoteDto) => {
       if (shownListKeyRef.current !== listKeyAtStart) return;
       patchTask(taskId, (task) => taskAfterStatusChange(task, saved));
       // Progress and aging come from the backend's rules; read them back rather than guess.
       reload();
+    };
+    setBusyTaskId(taskId);
+    try {
+      const saved = await api.setNoteWorkflowStatus(taskId, status, localDateString());
+      showSaved(saved);
+      if (before) {
+        offerUndoIfReopened({
+          noteId: taskId, title: taskDisplayTitle(before), status: before.status ?? null,
+          completed: before.completed ?? null, started: before.started ?? null,
+        }, saved, showSaved);
+      }
     } catch (error) {
       showErrorToast(error, 'Could not change the status');
     } finally {

@@ -1,15 +1,19 @@
 // "Finish with follow-up…" in a Notebox row's status menu: offered as the Tasks view offers it,
 // from the handoff state a list preview carries, with the items read from the whole stored note.
+// Also the Undo a reopening offers.
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
+import { useToastStore } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus, TaskHandoffRecord } from '../../types';
 import { noteboxNoteFixture } from '../noteboxTestFixtures';
 import { NoteboxRowStatusMenu } from './NoteboxRowStatusMenu';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
-vi.mock('../../lib/api', () => ({ api: { getNote: vi.fn(), setNoteWorkflowStatus: vi.fn(), finishTaskWithFollowUp: vi.fn() } }));
+vi.mock('../../lib/api', () => ({
+  api: { getNote: vi.fn(), setNoteWorkflowStatus: vi.fn(), finishTaskWithFollowUp: vi.fn(), undoTaskReopening: vi.fn() },
+}));
 
 const HANDOFF: TaskHandoffRecord = {
   follow_up_id: 'follow-up', handed_off_on: '2026-12-10',
@@ -23,10 +27,10 @@ function taskPreview(status: NoteStatus | undefined, overrides: Partial<NoteDto>
   return { ...task, body: '- [x] buy bags\n- [ ] book', body_is_preview: true, ...overrides };
 }
 
-function openStatusMenu(note: NoteDto) {
+function openStatusMenu(note: NoteDto, onStatusChanged = vi.fn()) {
   render(
     <NoteboxRowStatusMenu
-      note={note} noteTitle={note.title} statusTextId="status" onStatusChanged={vi.fn()} onFinishedWithFollowUp={vi.fn()}
+      note={note} noteTitle={note.title} statusTextId="status" onStatusChanged={onStatusChanged} onFinishedWithFollowUp={vi.fn()}
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: /^Status of Order compost/ }));
@@ -40,6 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  useToastStore.getState().dismissAllToasts();
   vi.clearAllMocks();
 });
 
@@ -72,5 +77,36 @@ describe('the follow-up entry of a row\'s status menu', () => {
   it('is not offered for a locked task, whose items cannot be copied', () => {
     openStatusMenu(taskPreview('open', { pin_locked: true, unlocked: true }));
     expect(followUpEntry()).toBeNull();
+  });
+});
+
+describe('reopening from a row\'s status menu', () => {
+  it('offers Undo, which sends back the completion date the task had', async () => {
+    const done = taskPreview('done');
+    done.metadata.dates = { ...done.metadata.dates, completed: { date: '2026-12-01' } };
+    const reopened = { ...done, metadata: { ...done.metadata, status: 'open' as const } };
+    const restored = { ...done };
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue(reopened);
+    vi.mocked(api.undoTaskReopening).mockResolvedValue(restored);
+    const onStatusChanged = vi.fn();
+    openStatusMenu(done, onStatusChanged);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
+
+    await waitFor(() => expect(onStatusChanged).toHaveBeenCalledWith(reopened));
+    const toast = useToastStore.getState().queuedToasts.find((candidate) => candidate.message === 'Reopened “Order compost”');
+    toast?.action?.onAction();
+    expect(api.undoTaskReopening).toHaveBeenCalledWith({
+      note_id: 'task', previous_status: 'done', previous_completed: '2026-12-01', previous_started: null, reopened_status: 'open',
+    });
+    await waitFor(() => expect(onStatusChanged).toHaveBeenLastCalledWith(restored));
+  });
+
+  it('offers nothing for a change between open statuses', async () => {
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...taskPreview('active') });
+    const onStatusChanged = vi.fn();
+    openStatusMenu(taskPreview('open'), onStatusChanged);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'In progress' }));
+    await waitFor(() => expect(onStatusChanged).toHaveBeenCalled());
+    expect(useToastStore.getState().queuedToasts).toHaveLength(0);
   });
 });

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
+import { useToastStore } from '../../lib/toastStore';
 import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry } from '../../types';
 import { TasksView } from './TasksView';
 import { taskEntry } from './taskTestFixtures';
@@ -20,6 +21,7 @@ vi.mock('../../lib/api', () => ({
     noteChecklist: vi.fn(),
     setChecklistItemChecked: vi.fn(),
     completionLog: vi.fn(),
+    undoTaskReopening: vi.fn(),
   },
 }));
 
@@ -67,8 +69,16 @@ const originalMatchMedia = window.matchMedia;
 
 afterEach(() => {
   cleanup();
+  useToastStore.getState().dismissAllToasts();
   window.matchMedia = originalMatchMedia;
 });
+
+/** Presses the Undo of the one toast titled `message`. */
+function pressToastUndo(message: string) {
+  const toast = useToastStore.getState().queuedToasts.find((candidate) => candidate.message === message);
+  expect(toast?.action?.label).toBe('Undo');
+  toast?.action?.onAction();
+}
 
 describe('TasksView', () => {
   it('lists tasks (scope "Tasks") in their board columns with the meta that sets them apart', async () => {
@@ -130,6 +140,39 @@ describe('TasksView', () => {
       original_id: 'meter', carried_items: ['warm up', 'log offset'],
     }));
     await waitFor(() => expect(api.taskList).toHaveBeenCalledTimes(2));
+  });
+
+  it('reopening from the status menu offers Undo, which restores the cancelled task with its own date', async () => {
+    vi.mocked(api.undoTaskReopening).mockResolvedValue(savedNote('dropped', 'cancelled'));
+    render(<TasksView />);
+    await screen.findByText('Dropped idea');
+    fireEvent.click(screen.getByRole('button', { name: /Change status of Dropped idea/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('dropped', 'open', expect.any(String)));
+    await waitFor(() => pressToastUndo('Reopened “Dropped idea”'));
+    expect(api.undoTaskReopening).toHaveBeenCalledWith({
+      note_id: 'dropped', previous_status: 'cancelled', previous_completed: '2026-07-01',
+      previous_started: null, reopened_status: 'open',
+    });
+    await waitFor(() => expect(api.taskList).toHaveBeenCalledTimes(3));
+  });
+
+  it('dragging a done card back to In progress offers Undo; finishing a task offers none', async () => {
+    vi.mocked(api.undoTaskReopening).mockResolvedValue(savedNote('archived', 'done'));
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    const dropTask = (taskId: string, label: string) => {
+      const dataTransfer = { effectAllowed: '', setData: vi.fn(), getData: vi.fn(() => taskId) };
+      fireEvent.drop(column(label), { dataTransfer });
+    };
+    dropTask('fresh', 'Done');
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('fresh', 'done', expect.any(String)));
+    expect(useToastStore.getState().queuedToasts).toHaveLength(0);
+    dropTask('archived', 'In progress');
+    await waitFor(() => pressToastUndo('Reopened “Old chore”'));
+    expect(api.undoTaskReopening).toHaveBeenCalledWith(expect.objectContaining({
+      note_id: 'archived', previous_status: 'done', previous_completed: '2026-01-01', reopened_status: 'active',
+    }));
   });
 
   it('a status change that lands after a scope switch leaves the new scope\'s list alone', async () => {
@@ -298,6 +341,27 @@ describe('TasksView Completion log', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View as Completion log' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Board' }));
     expect(screen.getByText('Buy rope')).toBeTruthy();
+  });
+
+  it('"Include archived" (off at first) rereads the log with archived tasks, which are tagged', async () => {
+    const shelved = taskEntry('shelved', { title: 'Shelved chore', status: 'done', completed: '2026-07-02', archived: true });
+    vi.mocked(api.completionLog).mockReset()
+      .mockResolvedValueOnce({ days: [], done_without_date: [], cancelled: [], history: [] })
+      .mockResolvedValueOnce({
+        days: [{ date: '2026-07-02', tasks: [shelved] }], done_without_date: [], cancelled: [],
+        history: [{ date: '2026-07-02', events: [{ note_id: 'shelved', title: 'Shelved chore', event: 'done', archived: true }] }],
+      });
+    useStore.setState({ tasksViewPosition: { ...INITIAL_TASKS_VIEW_POSITION, completionLogShown: true } });
+    render(<TasksView />);
+    const toggle = await screen.findByRole('checkbox', { name: 'Include archived' });
+    expect((toggle as HTMLInputElement).checked).toBe(false);
+    expect(api.completionLog).toHaveBeenLastCalledWith(undefined, false);
+    fireEvent.click(toggle);
+    expect(await screen.findByText('Shelved chore')).toBeTruthy();
+    expect(api.completionLog).toHaveBeenLastCalledWith(undefined, true);
+    expect(screen.getByText('Archived')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(screen.getByText('Archived')).toBeTruthy();
   });
 });
 

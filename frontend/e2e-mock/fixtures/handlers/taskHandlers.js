@@ -1,6 +1,7 @@
-// Tasks: task_list, completion_log and set_note_workflow_status, mirroring core's app::tasks
-// (entry.rs, completion_log.rs, status_dates.rs). The mock book has no hidden notes, so every
-// live note passes the visibility filter.
+// Tasks: task_list, completion_log, set_note_workflow_status and undo_task_reopening, mirroring
+// core's app::tasks (entry.rs, completion_log.rs, status_dates.rs, reopening_undo.rs). The mock book
+// has no hidden notes, so every live note passes the visibility filter except an archived one,
+// which only the completion log asked to include archived tasks lists.
 import { checklistSummary } from '../checklist.js';
 import { buildMockBookConfig } from './bookConfig.js';
 
@@ -55,12 +56,16 @@ export function taskEntryFromNote(note, todayDate, todoArchiveDays) {
     handoff: handoff?.handed_off_to?.at(-1) ?? null,
     continues: handoff?.continues ?? null,
     aged_out: agedOut(status, completed, todayDate, todoArchiveDays),
+    ...(note.metadata.lifecycle?.archived ? { archived: true } : {}),
   };
 }
 
-function taskList(state, todayDate, scope) {
+const visibleNotes = (state, includeArchived = false) =>
+  state.liveNotes().filter((note) => includeArchived || !note.metadata.lifecycle?.archived);
+
+function taskList(state, todayDate, scope, includeArchived = false) {
   const todoArchiveDays = buildMockBookConfig(state.book().info.book_id).cleanup.todo_archive_days;
-  return state.liveNotes()
+  return visibleNotes(state, includeArchived)
     .filter((note) => scope === 'all_notes' || noteIsTask(note))
     .map((note) => taskEntryFromNote(note, todayDate, todoArchiveDays))
     .sort((left, right) => Date.parse(right.updated) - Date.parse(left.updated));
@@ -87,7 +92,8 @@ function taskHistory(notes) {
   const eventsByDay = new Map();
   for (const note of notes) {
     for (const { event, on, follow_up_id } of note.metadata.task_history ?? []) {
-      eventsByDay.set(on, [...(eventsByDay.get(on) ?? []), { note_id: note.id, title: note.title, event, follow_up_id }]);
+      const entry = { note_id: note.id, title: note.title, event, follow_up_id, ...(note.metadata.lifecycle?.archived ? { archived: true } : {}) };
+      eventsByDay.set(on, [...(eventsByDay.get(on) ?? []), entry]);
     }
   }
   return [...eventsByDay.keys()].sort().reverse().map((date) => ({ date, events: eventsByDay.get(date).sort(byTitle) }));
@@ -124,15 +130,36 @@ export function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
   return recordTaskFinishOrReopening(metadata.status, { ...metadata, status: nextStatus || undefined, dates }, todayDate);
 }
 
+/** core tasks::reopening_undo::undo_task_reopening (the handoff mark is left as the reopening set it). */
+function undoTaskReopening(state, request) {
+  const note = state.noteById(request.note_id);
+  const { metadata } = note;
+  const history = metadata.task_history ?? [];
+  const stillJustReopened = (metadata.status ?? null) === (request.reopened_status ?? null)
+    && !metadata.dates.completed && history.at(-1)?.event === 'reopened';
+  if (!stillJustReopened) throw new Error(`conflict: '${note.title}' changed after it was reopened, so the reopening was not undone`);
+  const dates = { ...metadata.dates, updated: nowIso() };
+  if (request.previous_completed) dates.completed = { date: request.previous_completed };
+  if ((dates.started?.date ?? null) !== (request.previous_started ?? null)) {
+    if (request.previous_started) dates.started = { date: request.previous_started };
+    else delete dates.started;
+  }
+  return state.storeNote({
+    ...note, metadata: { ...metadata, status: request.previous_status, dates, task_history: history.slice(0, -1) },
+  });
+}
+
 export function taskHandlers(state) {
   return {
     task_list: ({ todayDate, scope }) => taskList(state, todayDate, scope ?? 'tasks'),
-    completion_log: ({ todayDate }) => ({
-      ...completionLog(taskList(state, todayDate, 'tasks')), history: taskHistory(state.liveNotes()),
+    completion_log: ({ todayDate, includeArchived }) => ({
+      ...completionLog(taskList(state, todayDate, 'tasks', includeArchived)),
+      history: taskHistory(visibleNotes(state, includeArchived)),
     }),
     set_note_workflow_status: ({ id, status, todayDate }) => {
       const note = state.noteById(id);
       return state.storeNote({ ...note, metadata: applyWorkflowStatusChange(note.metadata, status, todayDate) });
     },
+    undo_task_reopening: ({ request }) => undoTaskReopening(state, request),
   };
 }

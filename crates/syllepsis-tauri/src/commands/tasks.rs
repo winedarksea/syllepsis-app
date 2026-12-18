@@ -28,13 +28,16 @@ pub async fn task_list(
 }
 
 /// Finished tasks: Done grouped by completion day (newest first), undated Done, and Cancelled.
+/// `include_archived` (absent means false) adds archived tasks, never hidden or trashed ones.
 #[tauri::command]
 pub async fn completion_log(
     app_handle: AppHandle,
     today_date: String,
+    include_archived: Option<bool>,
 ) -> Result<tasks::CompletionLog, String> {
     with_book_on_worker(app_handle, move |_, _, book| {
-        tasks::completion_log(book, &today_date).map_err(|e| e.to_string())
+        tasks::completion_log(book, &today_date, include_archived.unwrap_or(false))
+            .map_err(|e| e.to_string())
     })
     .await
 }
@@ -50,6 +53,21 @@ pub async fn find_unfinished_follow_up(
         tasks::find_unfinished_follow_up(book, &original_id).map_err(|e| e.to_string())
     })
     .await
+}
+
+/// Put a task just reopened from Done or Cancelled back with its own completion date (see
+/// `syllepsis_core::app::tasks::reopening_undo`). A metadata write like `set_note_workflow_status`,
+/// so it stays sync under the book lock with the other note writes.
+#[tauri::command]
+pub fn undo_task_reopening(
+    state: State<AppState>,
+    request: tasks::UndoTaskReopeningRequest,
+) -> Result<syllepsis_core::app::NoteDto, String> {
+    with_book!(state, book, {
+        let restored = tasks::undo_task_reopening(book, request).map_err(|e| e.to_string())?;
+        state.invalidate_derived_caches(CacheScope::for_note_ids([restored.id.as_str()]));
+        Ok(restored)
+    })
 }
 
 /// Mark a task done and create its follow-up to-do (follow-up first; see

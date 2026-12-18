@@ -39,4 +39,9 @@ continues?: TaskContinuationRecord | null,
  * Finished at least `cleanup.todo_archive_days` ago. Display-only: the UI folds these under
  * "Archived (n)"; nothing is written to the note because of it.
  */
-aged_out: boolean, };
+aged_out: boolean, 
+/**
+ * The note is archived (`lifecycle.archived`), unrelated to `aged_out`. Only the completion
+ * log asked to include archived tasks lists such entries; every other listing leaves them out.
+ */
+archived?: boolean, };
