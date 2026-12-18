@@ -221,3 +221,36 @@ describe('CategoryView note list', () => {
     await waitFor(() => expect(shownTitles()).toEqual(['Apple', 'Cherry', 'Banana']));
   });
 });
+
+describe('CategoryView search in this category', () => {
+  it('opens Search filtered to exactly this category', async () => {
+    const openSearchFilteredToCategories = vi.fn();
+    useStore.setState({ openSearchFilteredToCategories });
+    apiMocks.listNotePreviews.mockResolvedValue([workNote('n-apple', 'Apple', '2026-07-01T00:00:00Z')]);
+
+    render(<CategoryView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Search in Work' }));
+
+    expect(openSearchFilteredToCategories).toHaveBeenCalledWith(['work']);
+  });
+
+  it('offers no search when the category or one above it keeps its notes out of search', async () => {
+    const researchCategory: CategoryListing = {
+      name: 'research', long_name: 'Research', heading_level: 1, hidden_in_lists: false, exclude_from_search: true,
+    };
+    useStore.setState({ categories: [researchCategory, { ...workCategory, parent: 'research' }] });
+    apiMocks.listNotePreviews.mockResolvedValue([workNote('n-apple', 'Apple', '2026-07-01T00:00:00Z')]);
+
+    render(<CategoryView />);
+    await screen.findByText('Apple');
+
+    expect(screen.queryByRole('button', { name: 'Search in Work' })).toBeNull();
+  });
+
+  it('offers no search when the category lists no notes', async () => {
+    render(<CategoryView />);
+
+    await screen.findByText('No notes in this category yet');
+    expect(screen.queryByRole('button', { name: 'Search in Work' })).toBeNull();
+  });
+});

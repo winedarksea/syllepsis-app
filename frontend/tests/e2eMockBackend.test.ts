@@ -28,6 +28,16 @@ test('mock search finds only the journal for "mounting angle", with the phrase i
   assert.deepEqual(results.facets, [{ category: 'journal', count: 1 }]);
 });
 
+test('mock search keeps only notes in a filtered category, by exact name', async () => {
+  const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
+  await ready;
+  const results = await call('search', { query: 'elevation', filter: { categories: ['analysis'] }, lexicalOnly: false });
+  assert.ok(results.hits.length > 0);
+  for (const hit of results.hits as Array<{ categories: string[] }>) assert.ok(hit.categories.includes('analysis'), hit.categories.join());
+  const unfiltered = await call('search', { query: 'elevation', filter: null, lexicalOnly: false });
+  assert.ok(unfiltered.hits.length > results.hits.length);
+});
+
 test('mock search returns the Trial 14 and 17 passages for "mounting angle", in reading order', async () => {
   const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
   await ready;

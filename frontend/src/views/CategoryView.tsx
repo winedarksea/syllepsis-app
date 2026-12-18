@@ -2,6 +2,7 @@
 // Notes a category hides (hide_tagged_notes) are never listed here; only their count is shown so
 // the page doesn't look empty. The Notebox lists them with Include private on.
 // "New in …" creates a note in this category; useCapturedNotesOnReturn shows where it went on Back.
+// The search button opens Search filtered to this category, to find one note among many.
 // Category upkeep (pin, edit, delete) waits in the More menu and CategoryEditorPanel.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { compareNotesBy } from '../lib/listSortOrder';
 import { useListSortPreference } from '../lib/listSortPreferenceStore';
-import { categoryHidesItsNotes } from '../lib/categoryVisibility';
+import { categoryHidesItsNotes, categoryKeepsItsNotesOutOfSearch } from '../lib/categoryVisibility';
 import { createNewNoteInCategory } from '../lib/newNoteActions';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { EmptyState } from '../components/EmptyState';
@@ -28,7 +29,7 @@ import { useCategoryPinAction } from './useCategoryPinAction';
 import type { NoteDto } from '../types';
 import './CategoryView.css';
 
-const NEW_NOTE_ICON_SIZE = 16;
+const HEADER_BUTTON_ICON_SIZE = 16;
 
 /** What a category page keeps while the editor is open (keyed by category name). */
 interface HeldCategoryViewState {
@@ -42,7 +43,9 @@ function peekHeldCategoryView(category: string | null) {
 }
 
 export function CategoryView() {
-  const { activeCategory, openEditor, categories, setCategories, setActiveCategory, setView } = useStore();
+  const {
+    activeCategory, openEditor, categories, setCategories, setActiveCategory, setView, openSearchFilteredToCategories,
+  } = useStore();
   // Read once on mount; `useHeldListView` below holds the latest state again on unmount.
   const [heldAtMount] = useState(() => peekHeldCategoryView(activeCategory));
   const [loadedNotes, setNotes] = useState<NoteDto[]>(() => (
@@ -185,7 +188,9 @@ export function CategoryView() {
     },
   ];
 
-  const newNoteLabel = `New in ${cat?.long_name || activeCategory}`;
+  const categoryLabel = cat?.long_name || activeCategory;
+  const newNoteLabel = `New in ${categoryLabel}`;
+  const searchLabel = `Search in ${categoryLabel}`;
   const createNoteHere = () => createNewNoteInCategory(activeCategory);
   const hidesItsNotes = categoryHidesItsNotes(activeCategory, categories);
   const noteCount = <span className="cv-count">{notes.length} note{notes.length !== 1 ? 's' : ''}</span>;
@@ -198,8 +203,27 @@ export function CategoryView() {
       title={newNoteLabel}
       onClick={createNoteHere}
     >
-      <Icon name="add" size={NEW_NOTE_ICON_SIZE} />
+      <Icon name="add" size={HEADER_BUTTON_ICON_SIZE} />
       <span className="cv-new-note__label">{newNoteLabel}</span>
+    </button>
+  );
+
+  // Only this category's name, not its subcategories': the page lists notes tagged with exactly
+  // this name and Search's category filter matches exact names. Search still skips listed notes
+  // that are locked or kept out of search one by one. No button when nothing could match: nothing
+  // listed (notes the category hides are not searchable either), or the category or one above it
+  // keeps its notes out of search. The glyph is not the plain magnifier, which narrow shells
+  // already show in the title row for all of Search.
+  const searchCanMatch = notes.length > 0 && !categoryKeepsItsNotesOutOfSearch(activeCategory, categories);
+  const searchButton = editing || !searchCanMatch ? null : (
+    <button
+      type="button"
+      className="btn btn--ghost btn--icon cv-search-in-category"
+      aria-label={searchLabel}
+      title={searchLabel}
+      onClick={() => openSearchFilteredToCategories([activeCategory])}
+    >
+      <Icon name="manage_search" size={HEADER_BUTTON_ICON_SIZE} />
     </button>
   );
 
@@ -220,6 +244,7 @@ export function CategoryView() {
             <span className="cv-hashtag">#{activeCategory}</span>
             {/* A phone's title row has room for the title only: the count and New join the hashtag. */}
             {phoneHeader && noteCount}
+            {phoneHeader && searchButton}
             {phoneHeader && newNoteButton}
           </>
         }
@@ -231,6 +256,7 @@ export function CategoryView() {
             ariaLabel="Sort category notes"
           />
         )}
+        {!phoneHeader && searchButton}
         {!phoneHeader && newNoteButton}
         <OverflowMenu
           items={categoryMenuItems}

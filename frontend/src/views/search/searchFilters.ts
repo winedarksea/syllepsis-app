@@ -75,6 +75,12 @@ export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   provenance: 'any',
 };
 
+/** Search started from a category page: only the category filter, so nothing left from an earlier
+ * session narrows it unseen. */
+export function searchFiltersForCategories(categoryNames: string[]): SearchFilterState {
+  return { ...DEFAULT_SEARCH_FILTERS, categories: categoryNames };
+}
+
 /** Filters that narrow the results shown. In the other-books scope only the scope itself does:
  * the rest are kept for the return to this book but are not applied. */
 export function activeSearchFilterCount(filters: SearchFilterState): number {

@@ -582,9 +582,10 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 # OPEN AFTER THE 2026-12-15 FRONTEND REVIEW WAVE
 The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links and Peek, New in category, Notebox row hierarchy, comparison and open questions, text selection in Book View, task handoffs and checklist ticking, source line and annotations, collected reading list. Checked with unit tests and the mocked e2e only: not on the A03s, in WKWebView, or against a real book.
 
+**Built since:** Find an existing note from a category (p3): the category page's search button opens Search filtered to that category, query focused (2026-12-17; mocked e2e `search-in-category`, not on the A03s).
+
 **Review items not built:**
 - **Compare with draft** (p2): put a found passage beside the draft and preview adding or replacing text. Two whole notes can be compared; a passage and a draft cannot.
-- **Find an existing note from a category** (p3). Nothing can open Search already filtered to a category.
 - **Fiction references** (p5): from a scene, peek at a character's latest timeline entry, map location or voice examples.
 - **Book-and-note links across books**, and a route from a task to research in another book (p9, p10). Deferred since 2026-12-13.
 - **Permanent collections** (p9). The review asks to validate demand with the temporary list first.

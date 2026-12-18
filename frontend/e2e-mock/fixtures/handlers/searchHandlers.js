@@ -1,6 +1,7 @@
 // Search and similarity. A literal, case-insensitive matcher stands in for core's hybrid search
 // so scenarios can assert which notes a query finds. Only the provenance filter (sources versus own
-// notes, core's SearchFilter::passes_provenance) is applied; other filters are ignored. Ranking is
+// notes, core's SearchFilter::passes_provenance) and the category filter are applied; other
+// filters are ignored. Ranking is
 // "whole phrase before single terms, title before body, more occurrences first". Passages come
 // from searchPassages.js (literal only, like core without vectors).
 import { literalPassages } from './searchPassages.js';
@@ -123,12 +124,20 @@ export function passesProvenanceFilter(note, filter) {
   return true;
 }
 
+/** Core's SearchFilter.categories: exact names, any one of them; empty passes every note. */
+export function passesCategoryFilter(note, filter) {
+  const categories = filter?.categories ?? [];
+  return categories.length === 0 || note.categories.some((category) => categories.includes(category));
+}
+
 /**
  * The search command. A full search armed with state.scriptNextFullSearch waits and may reverse
  * its hits, the way the real full search can land well after the text-only preview and re-rank it.
  */
 async function answerSearch(state, { query, filter, lexicalOnly }) {
-  const results = literalSearch(state.liveNotes().filter((note) => passesProvenanceFilter(note, filter)), query);
+  const searchable = state.liveNotes()
+    .filter((note) => passesProvenanceFilter(note, filter) && passesCategoryFilter(note, filter));
+  const results = literalSearch(searchable, query);
   const script = lexicalOnly ? null : state.nextFullSearchScript;
   if (!script) return results;
   state.nextFullSearchScript = null;

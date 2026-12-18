@@ -18,7 +18,8 @@ import { Icon } from '../components/Icon';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
 import {
-  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, searchRequestKeyQuery, type SearchFilterState,
+  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchFiltersForCategories, searchRequestKey, searchRequestKeyQuery,
+  type SearchFilterState,
 } from './search/searchFilters';
 import { SearchFiltersDialog } from './search/SearchFiltersDialog';
 import { SearchFilterChips } from './search/SearchFilterChips';
@@ -53,12 +54,19 @@ function focusIsInListOrNowhere(list: HTMLElement | null): boolean {
 }
 
 export function SearchView() {
-  const { openEditor } = useStore();
-  const [heldAtMount] = useState(() => peekHeldSearchSession());
+  const { openEditor, categories, searchCategoryFilterRequest, consumeSearchCategoryFilterRequest } = useStore();
+  // "Search in this category" (CategoryView) asks for a fresh search in that category, so it wins
+  // over a held session. Peeked here (StrictMode runs initialisers twice), consumed in an effect.
+  const [categoryFilterRequestAtMount] = useState(() => useStore.getState().searchCategoryFilterRequest);
+  const [heldAtMount] = useState(() => (categoryFilterRequestAtMount ? null : peekHeldSearchSession()));
   const held = heldAtMount?.state ?? null;
 
   const [query, setQuery] = useState(held?.query ?? '');
-  const [filters, setFilters] = useState<SearchFilterState>(held?.filters ?? DEFAULT_SEARCH_FILTERS);
+  const [filters, setFilters] = useState<SearchFilterState>(() => (
+    held?.filters ?? (categoryFilterRequestAtMount
+      ? searchFiltersForCategories(categoryFilterRequestAtMount)
+      : DEFAULT_SEARCH_FILTERS)
+  ));
   // Not held across an editor visit: Back returns to the results, not to an open dialog.
   const [filtersDialogOpen, setFiltersDialogOpen] = useState(false);
   const closeFiltersDialog = useCallback(() => setFiltersDialogOpen(false), []);
@@ -68,6 +76,16 @@ export function SearchView() {
   const filtersDialogId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  // Every request is consumed, so none lingers to filter a later plain visit. One raised while
+  // Search is already showing is applied here; the one read at mount already was.
+  useEffect(() => {
+    if (!searchCategoryFilterRequest) return;
+    consumeSearchCategoryFilterRequest(searchCategoryFilterRequest);
+    if (searchCategoryFilterRequest === categoryFilterRequestAtMount) return;
+    setQuery('');
+    setFilters(searchFiltersForCategories(searchCategoryFilterRequest));
+    searchInputRef.current?.focus();
+  }, [searchCategoryFilterRequest, categoryFilterRequestAtMount, consumeSearchCategoryFilterRequest]);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const highlightedIndexRef = useRef<number>(-1);
   const passageCap = useSearchPassageCap();
@@ -211,6 +229,11 @@ export function SearchView() {
     ? { label: 'Clear filters', onClick: clearFilters, primary: false }
     : undefined;
   const showResultsSettled = !requests.loading && trimmedQuery !== '';
+  const filteredCategoryLabels = filters.categories
+    .map((name) => categories.find((category) => category.name === name)?.long_name || name);
+  const emptyQueryDescription = filteredCategoryLabels.length > 0
+    ? `Type to search in ${filteredCategoryLabels.join(', ')}.`
+    : 'Type to search across every note.';
 
   return (
     <div className="search-root">
@@ -266,7 +289,7 @@ export function SearchView() {
             title={filters.allBooks ? 'Search other books' : 'Search your book'}
             description={filters.allBooks
               ? 'Find notes in your other tracked books by words in their titles and text.'
-              : 'Type to search across every note.'}
+              : emptyQueryDescription}
           >
             {!filters.allBooks && <LocalSearchApiHint />}
           </EmptyState>
