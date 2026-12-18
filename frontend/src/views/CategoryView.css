@@ -46,6 +46,16 @@
   margin-inline-start: auto;
 }
 
+/* The search button leads the pair at the row's end, so it takes the push instead. */
+.page-header-secondary .cv-search-in-category {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.page-header-secondary .cv-search-in-category + .cv-new-note {
+  margin-inline-start: 0;
+}
+
 .page-header-secondary:has(.cv-new-note) {
   flex-wrap: nowrap;
   column-gap: var(--sp-1);

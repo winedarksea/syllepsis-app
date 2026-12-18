@@ -94,6 +94,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     editingMode: 'read' as NoteScreenMode,
     editingModeIsDefault: false,
     readingTrail: EMPTY_READING_TRAIL,
+    searchCategoryFilterRequest: null,
     activeWorld: null,
     categories: [] as CategoryListing[],
     categoryNoteCounts: {} as Record<string, number>,
@@ -125,6 +126,13 @@ interface AppStore extends TasksStoreSlice {
   // Category selected in sidebar
   activeCategory: string | null;
   setActiveCategory: (name: string | null) => void;
+
+  /** Categories Search starts filtered to on its next mount (fresh query, default filters
+   * otherwise); SearchView takes it with `consumeSearchCategoryFilterRequest`. */
+  searchCategoryFilterRequest: string[] | null;
+  openSearchFilteredToCategories: (categoryNames: string[]) => void;
+  /** Clears only the request given: a newer one raised meanwhile stays pending. */
+  consumeSearchCategoryFilterRequest: (request: string[]) => void;
 
   // World selected for the overlay view
   activeWorld: string | null;
@@ -295,6 +303,12 @@ export const useStore = create<AppStore>((set) => ({
 
   activeCategory: null,
   setActiveCategory: (activeCategory) => set({ activeCategory }),
+
+  searchCategoryFilterRequest: null,
+  openSearchFilteredToCategories: (categoryNames) =>
+    set({ searchCategoryFilterRequest: categoryNames, view: 'search' }),
+  consumeSearchCategoryFilterRequest: (request) =>
+    set((state) => (state.searchCategoryFilterRequest === request ? { searchCategoryFilterRequest: null } : {})),
 
   activeWorld: null,
   setActiveWorld: (activeWorld) => set({ activeWorld }),

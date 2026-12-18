@@ -26,6 +26,7 @@ import passageLinks from './passageLinks.mjs';
 import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
 import searchApiSettings from './searchApiSettings.mjs';
+import searchInCategory from './searchInCategory.mjs';
 import searchStableResults from './searchStableResults.mjs';
 import soundJournal from './soundJournal.mjs';
 import sourceImport from './sourceImport.mjs';
@@ -56,4 +57,5 @@ export const SCENARIOS = [
   categoryCapture,
   collectedNotes,
   newLinkedNote,
+  searchInCategory,
 ];
