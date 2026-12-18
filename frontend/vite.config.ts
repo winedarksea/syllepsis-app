@@ -66,6 +66,6 @@ export default defineConfig({
     outDir: BUILD_OUTPUT_DIRECTORY,
   },
   test: {
-    setupFiles: ['./src/test/configureTestingLibrary.ts'],
+    setupFiles: ['./src/test/configureTestingLibrary.ts', './src/test/quietJsdomCanvas.ts'],
   },
 })

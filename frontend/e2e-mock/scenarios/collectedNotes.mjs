@@ -61,8 +61,10 @@ export default {
       check('graph: no Collected button while nothing is collected', await page.getByRole('button', { name: /^Collected this session/ }).count() === 0);
       await collectToggle(METHOD_TITLE).click();
       check('graph: the note shows as collected', await isCollected(METHOD_TITLE));
-      const edgeOpacities = await page.locator('.gv-semantic-edges line').evaluateAll((lines) => lines.map((line) => Number(line.style.strokeOpacity)));
-      check('graph: unrelated edges are dimmed', Math.min(...edgeOpacities) * 2 < Math.max(...edgeOpacities), edgeOpacities.slice(0, 5).join());
+      // The similarity lines are on a canvas, which lists its drawn batches as "opacity:dash:count".
+      const lineBatches = await page.locator('.gv-similarity-canvas').getAttribute('data-line-batches');
+      const edgeOpacities = lineBatches.split(' ').filter(Boolean).map((batch) => Number(batch.split(':')[0]));
+      check('graph: unrelated edges are dimmed', Math.min(...edgeOpacities) * 2 < Math.max(...edgeOpacities), lineBatches);
       await settle();
       check('graph: the Collected button stays in view', await collectedButton(1).evaluate((button) => {
         const rect = button.getBoundingClientRect();

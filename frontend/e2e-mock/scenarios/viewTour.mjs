@@ -191,7 +191,7 @@ export default {
 
     await step('graph', async () => {
       await navigate('Graph');
-      await expectViewRendered('Graph', page.locator('.gv-canvas svg'));
+      await expectViewRendered('Graph', page.locator('.gv-canvas svg.gv-svg'));
       await shot('50-graph');
       check('graph: no Kanban mode left', await page.locator('.gv-mode-segments button, .gv-mode-select option', { hasText: 'Kanban' }).count() === 0);
       await context.selectGraphMode('timeline', 'Timeline');

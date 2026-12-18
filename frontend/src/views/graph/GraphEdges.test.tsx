@@ -5,21 +5,19 @@ import { GraphEdges } from './GraphEdges';
 afterEach(cleanup);
 
 const POINTS = new Map(['a', 'b', 'c', 'd'].map((id, index) => [id, { x: index, y: index }]));
-const SEMANTIC = [['a', 'b'], ['b', 'c'], ['c', 'd']].map(([source, target]) => ({ source, target, similarity: 0.5 }));
 const PRIOR = [['a', 'b'], ['c', 'd']].map(([source, target]) => ({ source, target }));
 const NO_MEMBERS: ReadonlySet<string> = new Set();
 
-function opacities(selectedNodeId: string | null, memberIds: string[]) {
+function priorDimmed(selectedNodeId: string | null, memberIds: string[]) {
   const { container } = render(
     <svg>
       <GraphEdges
-        semanticEdges={SEMANTIC} priorEdges={[{ source: 'c', target: 'd' }]} linkEdges={[]} pointsById={POINTS} woven={false}
+        priorEdges={[{ source: 'c', target: 'd' }]} linkEdges={[]} pointsById={POINTS} woven={false}
         selectedNodeId={selectedNodeId} selectedClusterMemberIds={new Set(memberIds)}
       />
     </svg>,
   );
-  const lines = [...container.querySelectorAll<SVGLineElement>('.gv-semantic-edges line')];
-  return { semantic: lines.map((line) => Number(line.style.strokeOpacity)), priorDimmed: container.querySelector('.gv-prior-edge--dimmed') !== null };
+  return container.querySelector('.gv-prior-edge--dimmed') !== null;
 }
 
 const linkOpacities = (container: HTMLElement) => (
@@ -27,37 +25,35 @@ const linkOpacities = (container: HTMLElement) => (
 );
 
 describe('GraphEdges', () => {
-  it('draws every edge alike with nothing selected', () => {
-    const { semantic, priorDimmed } = opacities(null, []);
-    expect(new Set(semantic).size).toBe(1);
-    expect(priorDimmed).toBe(false);
+  it('dims book order only when it does not touch the selection', () => {
+    expect(priorDimmed(null, [])).toBe(false);
+    expect(priorDimmed('a', ['a', 'b', 'c'])).toBe(true);
+    expect(priorDimmed(null, ['b', 'c', 'd'])).toBe(false);
   });
 
-  it('dims edges that do not touch the selected note, cluster mates’ included', () => {
-    const { semantic: [touching, betweenMates, outside], priorDimmed } = opacities('a', ['a', 'b', 'c']);
-    expect(touching).toBeGreaterThan(betweenMates);
-    expect(betweenMates).toBe(outside);
-    expect(priorDimmed).toBe(true);
-  });
-
-  it('keeps the edges inside a cluster selected on its own', () => {
-    const { semantic: [inside, alsoInside, leaving] } = opacities(null, ['a', 'b', 'c']);
-    expect(inside).toBe(alsoInside);
-    expect(inside).toBeGreaterThan(leaving);
+  it('leaves similarity lines to the canvas', () => {
+    const { container } = render(
+      <svg>
+        <GraphEdges
+          priorEdges={PRIOR} linkEdges={PRIOR} pointsById={POINTS} woven={false}
+          selectedNodeId={null} selectedClusterMemberIds={NO_MEMBERS}
+        />
+      </svg>,
+    );
+    expect(container.querySelectorAll('line')).toHaveLength(PRIOR.length * 2);
   });
 
   it('draws links over the rest, dimmed away from the selection', () => {
     const { container } = render(
       <svg>
         <GraphEdges
-          semanticEdges={SEMANTIC} priorEdges={[]} linkEdges={PRIOR} pointsById={POINTS} woven={false}
+          priorEdges={[]} linkEdges={PRIOR} pointsById={POINTS} woven={false}
           selectedNodeId="a" selectedClusterMemberIds={NO_MEMBERS}
         />
       </svg>,
     );
     const [touching, elsewhere] = linkOpacities(container);
     expect(touching).toBeGreaterThan(elsewhere);
-    expect(container.querySelectorAll('.gv-semantic-edge--dashed')).toHaveLength(SEMANTIC.length);
   });
 
   it('fades the links of a densely linked book, except those that explain the selection', () => {
@@ -67,7 +63,7 @@ describe('GraphEdges', () => {
       const { container } = render(
         <svg>
           <GraphEdges
-            semanticEdges={[]} priorEdges={[]} linkEdges={linkEdges} pointsById={points} woven={false}
+            priorEdges={[]} linkEdges={linkEdges} pointsById={points} woven={false}
             selectedNodeId={selectedNodeId} selectedClusterMemberIds={NO_MEMBERS}
           />
         </svg>,
@@ -83,7 +79,7 @@ describe('GraphEdges', () => {
     const edges = (selectedNodeId: string | null, woven: boolean) => (
       <svg>
         <GraphEdges
-          semanticEdges={SEMANTIC} priorEdges={PRIOR} linkEdges={[]} pointsById={POINTS} woven={woven}
+          priorEdges={PRIOR} linkEdges={[]} pointsById={POINTS} woven={woven}
           selectedNodeId={selectedNodeId} selectedClusterMemberIds={NO_MEMBERS}
         />
       </svg>

@@ -45,7 +45,7 @@ export default {
       await page.keyboard.press('Enter');
       await settle();
       check('member: selected, not opened', await memberButton(OPENED_MEMBER_TITLE).getAttribute('aria-pressed') === 'true'
-        && await page.locator('.gv-canvas svg').count() === 1);
+        && await page.locator('.gv-canvas svg.gv-svg').count() === 1);
       await page.keyboard.press('Tab');
       check('member: Tab reaches Open', (await focusedElementName()) === `Open “${OPENED_MEMBER_TITLE}”`);
       await shot('30-member-selected');

@@ -625,6 +625,5 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - Excerpts in the Graph's list are read one note at a time as rows scroll into view; not measured on a large cluster on the A03s.
 - The reviewer's proposed user tests (p12) have not been run.
 - While too few notes are embedded, the Graph re-runs the whole analysis every 3 seconds and redraws, even when nothing changed (`GraphView.tsx`). It could poll the embedded count instead.
-- A pan redraws every node and cluster outline each frame (`GraphCanvas.tsx`); only the edges are memoized.
-- Graph on the A03s with the 1,570-note stress book (about 15,000 similarity lines): a redraw takes 0.05–2 s while notes are being indexed (over 20 s before `stroke-opacity`). Drawing the similarity lines on a canvas, or fewer of them, would make it smooth.
+- Graph similarity lines are now drawn on a canvas (`graph/GraphSimilarityCanvas.tsx`, branch `perf/graph-canvas-edges`), with pan input applied once per frame and nodes and cluster outlines memoized. Not yet measured on the A03s with the 1,570-note stress book (was 0.05–2 s a redraw as SVG); check pan and pinch smoothness, line colour in dark mode, and that lines stay on the notes in a letterboxed canvas.
 - After Back from a new linked note, the phone keyboard stays closed until you tap, though the caret is in place.
