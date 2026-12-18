@@ -18,6 +18,8 @@ export const SIMILARITY_LINE_CANVAS = {
 } as const;
 
 const NO_DASH: number[] = [];
+/** A batch's segments are flat x1, y1, x2, y2 runs. */
+const SEGMENT_STRIDE = 4;
 
 /** Client px = graph units × scale + translate, measured from the canvas's top-left corner. */
 export interface MeetFitTransform {
@@ -43,7 +45,7 @@ export function cappedPixelRatio(devicePixelRatio: number): number {
 /** The part of CanvasRenderingContext2D the drawing uses, so tests can record it (jsdom has none). */
 export type SimilarityLineDrawingContext = Pick<
   CanvasRenderingContext2D,
-  'setTransform' | 'clearRect' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'setLineDash'
+  'canvas' | 'setTransform' | 'clearRect' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'setLineDash'
   | 'strokeStyle' | 'globalAlpha' | 'lineWidth' | 'lineCap'
 >;
 
@@ -66,8 +68,9 @@ export function drawSimilarityLineBatches(
   frame: SimilarityLineFrame,
 ): void {
   const { size, pixelRatio } = frame;
+  // The backing store's own size: CSS size × ratio is fractional, and would leave an edge uncleared.
   context.setTransform(1, 0, 0, 1, 0, 0);
-  context.clearRect(0, 0, size.width * pixelRatio, size.height * pixelRatio);
+  context.clearRect(0, 0, context.canvas.width, context.canvas.height);
   if (batches.length === 0) return;
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   const { scale, translateX, translateY } = meetFitTransform(frame.viewBox, size);
@@ -86,7 +89,7 @@ export function drawSimilarityLineBatches(
     context.beginPath();
     let drawnLines = 0;
     const segments = batch.segments;
-    for (let index = 0; index < segments.length; index += 4) {
+    for (let index = 0; index < segments.length; index += SEGMENT_STRIDE) {
       const x1 = segments[index] * scale + translateX;
       const y1 = segments[index + 1] * scale + translateY;
       const x2 = segments[index + 2] * scale + translateX;

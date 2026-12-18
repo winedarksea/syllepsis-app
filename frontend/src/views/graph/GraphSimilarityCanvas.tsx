@@ -4,13 +4,14 @@
 // Drawn in a layout effect, in the same commit as the SVG's new viewBox: a draw a frame later would
 // visibly detach the lines from the notes during a pan. The camera commits at most once per
 // animation frame (useFrameCoalescedCamera), so that is one draw per frame; other inputs (analysis,
-// selection, size, theme) change rarely, each with one draw.
+// selection, size, theme, pixel ratio) change rarely, each with one draw.
 
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import type { SvgViewBox } from '../graphPointerMath';
 import type { ScreenSize } from './graphViewport';
 import { cappedPixelRatio, drawSimilarityLineBatches } from './similarityLineDrawing';
 import { describeSimilarityLineBatches, type SimilarityLineBatch } from './similarityLinePlan';
+import { useDevicePixelRatio } from './useDevicePixelRatio';
 import { useThemeResolvedColor } from './useThemeResolvedColor';
 
 interface GraphSimilarityCanvasProps {
@@ -26,11 +27,12 @@ export const GraphSimilarityCanvas = memo(function GraphSimilarityCanvas({
 }: GraphSimilarityCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokeColor = useThemeResolvedColor(canvasRef);
+  const devicePixelRatio = useDevicePixelRatio();
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !size || size.width <= 0 || size.height <= 0 || !strokeColor) return;
-    const pixelRatio = cappedPixelRatio(window.devicePixelRatio);
+    const pixelRatio = cappedPixelRatio(devicePixelRatio);
     const backingWidth = Math.round(size.width * pixelRatio);
     const backingHeight = Math.round(size.height * pixelRatio);
     // Assigning a size reallocates and clears the backing store even when unchanged.
@@ -40,7 +42,7 @@ export const GraphSimilarityCanvas = memo(function GraphSimilarityCanvas({
     const context = canvas.getContext('2d');
     if (!context) return;
     drawSimilarityLineBatches(context, batches, { viewBox, size, pixelRatio, strokeColor });
-  }, [batches, viewBox, size, strokeColor]);
+  }, [batches, viewBox, size, strokeColor, devicePixelRatio]);
 
   // Release the backing store on unmount: a phone-sized 2× canvas holds a few MB the WebView
   // otherwise keeps until garbage collection.

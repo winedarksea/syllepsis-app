@@ -14,6 +14,7 @@ let strokedColors: string[];
 function stubCanvasContext() {
   strokedColors = [];
   const context = {
+    canvas: { width: 0, height: 0 },
     strokeStyle: '', globalAlpha: 1, lineWidth: 1, lineCap: 'butt',
     setTransform: () => undefined, clearRect: () => undefined, beginPath: () => undefined,
     moveTo: () => undefined, lineTo: () => undefined, setLineDash: () => undefined,
@@ -26,6 +27,7 @@ beforeEach(stubCanvasContext);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function renderInTheme(color: string, batches = BATCHES) {
@@ -54,6 +56,21 @@ describe('GraphSimilarityCanvas', () => {
     const canvas = container.querySelector('canvas')!;
     expect([canvas.width, canvas.height]).toEqual([SIZE.width * 2, SIZE.height * 2]);
     expect(canvas.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('resizes its backing store when the pixel ratio changes without a resize', () => {
+    const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1);
+    const resolutionListeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      addEventListener: (_type: string, listener: () => void) => resolutionListeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => resolutionListeners.delete(listener),
+    }));
+    const { container } = renderInTheme('rgb(1, 2, 3)');
+    const canvas = container.querySelector('canvas')!;
+    expect(canvas.width).toBe(SIZE.width);
+    pixelRatio.mockReturnValue(2);
+    act(() => resolutionListeners.forEach((listener) => listener()));
+    expect(canvas.width).toBe(SIZE.width * 2);
   });
 
   it('keeps the map usable when no 2D context is available', () => {

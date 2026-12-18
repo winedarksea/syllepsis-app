@@ -23,6 +23,7 @@ function recordingContext() {
   let moves: [number, number][] = [];
   let dash: number[] = [];
   const context = {
+    canvas: { width: PHONE_SIZE.width * 2, height: PHONE_SIZE.height * 2 },
     strokeStyle: '', globalAlpha: 1, lineWidth: 1, lineCap: 'butt',
     setTransform: () => undefined,
     clearRect: () => undefined,
