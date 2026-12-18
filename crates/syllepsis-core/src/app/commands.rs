@@ -296,20 +296,16 @@ pub fn get_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
 
 /// Metadata-only workflow status update for the task board and list. This avoids sending a stale
 /// body copy back through `update_note` when only status/date metadata changes. Date rules live
-/// in [`crate::app::tasks::status_dates`].
+/// in [`crate::app::tasks::status_dates`]; the app's command also reports a reopening it made
+/// ([`crate::app::tasks::set_note_workflow_status_reporting_reopening`]) so it can be undone.
 pub fn set_note_workflow_status(
     book: &Book,
     id: &str,
     status: Option<NoteStatus>,
     today_date: &str,
 ) -> CoreResult<NoteDto> {
-    let today = crate::app::tasks::parse_client_local_date(today_date)?;
-    let note_id = NoteId::parse(id)?;
-    let mut note = book.store.read_note(&note_id)?;
-    crate::app::tasks::apply_workflow_status_change(&mut note.metadata, status, today);
-    note.metadata.dates.updated = Utc::now();
-    book.save_note(&note)?;
-    Ok(NoteDto::from_note(&note))
+    crate::app::tasks::set_note_workflow_status_reporting_reopening(book, id, status, today_date)
+        .map(|change| change.note)
 }
 
 /// Set (or clear) a note's sort position.

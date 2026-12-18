@@ -4,7 +4,9 @@ use chrono::NaiveDate;
 
 use super::*;
 use crate::app::commands::{create_note, set_note_workflow_status, update_note};
-use crate::app::lifecycle::{set_category_hide_tagged_notes, set_note_hidden};
+use crate::app::lifecycle::{
+    request_deletion, set_category_hide_tagged_notes, set_note_archived, set_note_hidden,
+};
 use crate::app::NoteDto;
 use crate::id::NoteId;
 use crate::model::{ClassificationKind, NoteStatus, ObjectType};
@@ -162,7 +164,7 @@ fn completion_log_groups_done_by_day_newest_first_and_lists_cancelled_apart() {
     undated_done.metadata.status = Some(NoteStatus::Done);
     update_note(&book, undated_done).unwrap();
 
-    let log = completion_log(&book, "2026-07-06").unwrap();
+    let log = completion_log(&book, "2026-07-06", false).unwrap();
 
     let days: Vec<(NaiveDate, Vec<&str>)> = log
         .days
@@ -181,6 +183,71 @@ fn completion_log_groups_done_by_day_newest_first_and_lists_cancelled_apart() {
     );
     assert_eq!(titles(&log.cancelled), vec!["dropped"]);
     assert_eq!(titles(&log.done_without_date), vec!["done elsewhere"]);
+}
+
+/// Done tasks: "kept" plain, "archived" archived, "archived and hidden" both, "archived in
+/// trash" archived then marked for deletion, and "archived diary" archived in a category that hides
+/// its notes.
+fn book_with_archived_done_tasks() -> (tempfile::TempDir, Book) {
+    let (dir, book) = book();
+    let done = |title: &str, categories: &[&str]| {
+        let note = saved_note(&book, title, "", ClassificationKind::Todo, categories);
+        set_note_workflow_status(&book, &note.id, Some(NoteStatus::Done), "2026-07-01").unwrap();
+        note.id
+    };
+    done("kept", &[]);
+    let archived = done("archived", &[]);
+    set_note_archived(&book, &archived, true).unwrap();
+    let archived_hidden = done("archived and hidden", &[]);
+    set_note_archived(&book, &archived_hidden, true).unwrap();
+    set_note_hidden(&book, &archived_hidden, true).unwrap();
+    let archived_trashed = done("archived in trash", &[]);
+    set_note_archived(&book, &archived_trashed, true).unwrap();
+    request_deletion(&book, &archived_trashed).unwrap();
+    let archived_diary = done("archived diary", &["diary"]);
+    set_note_archived(&book, &archived_diary, true).unwrap();
+    set_category_hide_tagged_notes(&book, "diary", true).unwrap();
+    (dir, book)
+}
+
+fn logged_done_titles(log: &CompletionLog) -> Vec<(&str, bool)> {
+    let mut logged: Vec<(&str, bool)> = log
+        .days
+        .iter()
+        .flat_map(|day| &day.tasks)
+        .map(|task| (task.title.as_str(), task.archived))
+        .collect();
+    logged.sort();
+    logged
+}
+
+#[test]
+fn completion_log_leaves_archived_tasks_out_by_default() {
+    let (_dir, book) = book_with_archived_done_tasks();
+    let log = completion_log(&book, "2026-07-02", false).unwrap();
+    assert_eq!(logged_done_titles(&log), vec![("kept", false)]);
+    let history_titles: Vec<&str> = log.history[0]
+        .events
+        .iter()
+        .map(|event| event.title.as_str())
+        .collect();
+    assert_eq!(history_titles, vec!["kept"]);
+}
+
+#[test]
+fn completion_log_adds_archived_tasks_on_request_but_never_hidden_or_trashed_ones() {
+    let (_dir, book) = book_with_archived_done_tasks();
+    let log = completion_log(&book, "2026-07-02", true).unwrap();
+    assert_eq!(
+        logged_done_titles(&log),
+        vec![("archived", true), ("kept", false)]
+    );
+    let history: Vec<(&str, bool)> = log.history[0]
+        .events
+        .iter()
+        .map(|event| (event.title.as_str(), event.archived))
+        .collect();
+    assert_eq!(history, vec![("archived", true), ("kept", false)]);
 }
 
 #[test]

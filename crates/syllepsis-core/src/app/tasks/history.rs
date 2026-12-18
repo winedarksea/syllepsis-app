@@ -19,6 +19,10 @@ pub struct TaskHistoryEntry {
     /// Where the work went, for a handoff.
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub follow_up_id: Option<String>,
+    /// As in [`super::TaskEntry::archived`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub archived: bool,
 }
 
 /// One day's events: by task title, and in the order they happened within a task.
@@ -49,6 +53,7 @@ pub fn build_task_history<'note>(
                     title: title.clone(),
                     event: event.event,
                     follow_up_id: event.follow_up_id.map(|id| id.to_string()),
+                    archived: note.metadata.lifecycle.archived,
                 });
         }
     }

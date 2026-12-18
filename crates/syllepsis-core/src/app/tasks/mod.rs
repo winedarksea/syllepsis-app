@@ -11,6 +11,7 @@ pub mod entry;
 pub mod follow_up;
 mod handoff_record;
 pub mod history;
+pub mod reopening_undo;
 pub mod status_dates;
 pub mod unfinished_follow_up;
 
@@ -25,6 +26,11 @@ pub use follow_up::{
     FinishTaskWithFollowUpRequest,
 };
 pub use history::{build_task_history, known_task_events, TaskHistoryDay, TaskHistoryEntry};
+pub use reopening_undo::{
+    set_note_workflow_status_reporting_reopening, undo_remembered_task_reopening,
+    undo_task_reopening, TaskReopening, TaskReopeningUndos, WorkflowStatusChange,
+    WorkflowStatusChangeOutcome, REOPENED_TASK_CHANGED_MARKER, REOPENING_UNDO_UNAVAILABLE_MARKER,
+};
 pub use status_dates::{
     apply_workflow_status_change, is_finished_task_status, parse_client_local_date,
     record_task_finish_or_reopening,
@@ -73,20 +79,35 @@ pub fn task_list_in_scope(
 ) -> CoreResult<Vec<TaskEntry>> {
     let today = parse_client_local_date(today_date)?;
     let todo_archive_days = book.config.cleanup.todo_archive_days;
-    let mut tasks: Vec<TaskEntry> = visible_notes(book, |note| scope.includes(note))?
-        .iter()
-        .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
-        .collect();
+    let mut tasks: Vec<TaskEntry> =
+        visible_notes(book, DEFAULT_VIEW_VISIBILITIES, |note| scope.includes(note))?
+            .iter()
+            .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
+            .collect();
     tasks.sort_by_key(|task| Reverse(task.updated));
     Ok(tasks)
 }
 
 /// The visible finished tasks by day, and the history of every visible task (see
 /// [`CompletionLog`]). A note whose status was removed is no task now but still has its history.
-pub fn completion_log(book: &Book, today_date: &str) -> CoreResult<CompletionLog> {
+///
+/// `include_archived` adds archived tasks (marked [`TaskEntry::archived`]): archiving is how
+/// finished work is usually cleared away, so without it the log loses the very records it is for.
+/// Only `NoteVisibility::Archived` is added, so hidden, category-hidden and trashed notes stay out
+/// exactly as in the Notebox's Archived listing.
+pub fn completion_log(
+    book: &Book,
+    today_date: &str,
+    include_archived: bool,
+) -> CoreResult<CompletionLog> {
     let today = parse_client_local_date(today_date)?;
     let todo_archive_days = book.config.cleanup.todo_archive_days;
-    let notes = visible_notes(book, |note| {
+    let visibilities = if include_archived {
+        DEFAULT_AND_ARCHIVED_VISIBILITIES
+    } else {
+        DEFAULT_VIEW_VISIBILITIES
+    };
+    let notes = visible_notes(book, visibilities, |note| {
         note_is_task(note) || !note.metadata.task_history.is_empty()
     })?;
     let finished_tasks = notes
@@ -100,11 +121,23 @@ pub fn completion_log(book: &Book, today_date: &str) -> CoreResult<CompletionLog
     })
 }
 
-fn visible_notes(book: &Book, wanted: impl Fn(&Note) -> bool) -> CoreResult<Vec<Note>> {
+const DEFAULT_VIEW_VISIBILITIES: &[NoteVisibility] = &[NoteVisibility::Active];
+const DEFAULT_AND_ARCHIVED_VISIBILITIES: &[NoteVisibility] =
+    &[NoteVisibility::Active, NoteVisibility::Archived];
+
+/// The `wanted` notes in any of `visibilities` (category privacy applied).
+fn visible_notes(
+    book: &Book,
+    visibilities: &[NoteVisibility],
+    wanted: impl Fn(&Note) -> bool,
+) -> CoreResult<Vec<Note>> {
     let category_privacy = category_privacy_flags(book)?;
     let mut notes = book.store.read_all_notes()?;
     notes.retain(|note| {
-        wanted(note) && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+        wanted(note)
+            && visibilities
+                .iter()
+                .any(|&visibility| category_privacy.note_matches_visibility(note, visibility))
     });
     Ok(notes)
 }

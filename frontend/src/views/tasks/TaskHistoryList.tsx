@@ -2,6 +2,7 @@
 // completion log drops. One row per task and day ("Done · Handed off · Reopened").
 
 import { formatDateTime } from '../../lib/formatDate';
+import { ArchivedTaskTag } from '../book/ArchivedTaskTag';
 import type { TaskHistoryDay, TaskHistoryEntry, TaskHistoryEventKind } from '../../types';
 import { openLinkedTask } from './openLinkedTask';
 import { taskDisplayTitle } from './taskModel';
@@ -16,6 +17,8 @@ const TASK_HISTORY_EVENT_LABELS: Record<TaskHistoryEventKind, string> = {
 interface TaskHistoryRow {
   noteId: string;
   title: string;
+  /** Listed because the log includes archived tasks. */
+  archived: boolean;
   events: TaskHistoryEntry[];
 }
 
@@ -23,7 +26,7 @@ function rowsOfDay(day: TaskHistoryDay): TaskHistoryRow[] {
   const rowsByNote = new Map<string, TaskHistoryRow>();
   for (const event of day.events) {
     const row = rowsByNote.get(event.note_id)
-      ?? { noteId: event.note_id, title: taskDisplayTitle(event), events: [] };
+      ?? { noteId: event.note_id, title: taskDisplayTitle(event), archived: event.archived === true, events: [] };
     row.events.push(event);
     rowsByNote.set(event.note_id, row);
   }
@@ -47,6 +50,7 @@ export function TaskHistoryList({ history, onOpenNote }: {
             <li key={row.noteId} className="list-row">
               <button type="button" className="list-row__body" onClick={() => onOpenNote(row.noteId)}>
                 <span className="list-row__title">{row.title}</span>
+                {row.archived && <ArchivedTaskTag />}
                 <span className="list-row__meta-line">
                   {row.events.map((event) => TASK_HISTORY_EVENT_LABELS[event.event]).join(' · ')}
                 </span>

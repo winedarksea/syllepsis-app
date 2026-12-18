@@ -133,6 +133,9 @@ pub struct AppState {
     /// Device-local note opens for the Notebox badges, with its own lock so recording an open
     /// never waits for the book.
     pub note_open_history: NoteOpenHistoryRegistry,
+    /// Reopenings the quick status command made this session, for their toast's Undo
+    /// (`syllepsis_core::app::tasks::reopening_undo`). Memory only: an Undo outlives no restart.
+    pub task_reopening_undos: Mutex<syllepsis_core::app::tasks::TaskReopeningUndos>,
 }
 
 impl AppState {
@@ -160,6 +163,7 @@ impl AppState {
             search_api_server: tokio::sync::Mutex::new(None),
             pin_session: Arc::new(Mutex::new(PinSession::new())),
             note_open_history: NoteOpenHistoryRegistry::default(),
+            task_reopening_undos: Mutex::default(),
         }
     }
 

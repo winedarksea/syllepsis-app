@@ -2,7 +2,7 @@
 // keyboard and touch users reach it directly. Writes only the status (and the dates core derives
 // from it) through `set_note_workflow_status`, never the body. Done on a task with unchecked items
 // goes through the shared finish flow, which may offer a follow-up; the menu's last entry asks for
-// one outright, as in Tasks.
+// one outright, as in Tasks. Reopening a finished task offers Undo, as in Tasks.
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -13,6 +13,7 @@ import { showErrorToast } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus } from '../../types';
 import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS } from '../tasks/taskModel';
 import { followUpChoiceLabel } from '../tasks/taskHandoff';
+import { offerUndoIfReopened } from '../tasks/taskReopeningUndo';
 import { useFinishTaskFlow, type FinishTaskSubject } from '../tasks/useFinishTaskFlow';
 
 const STATUS_TRIGGER_ICON_SIZE_PX = 16;
@@ -41,7 +42,9 @@ export function NoteboxRowStatusMenu({
   const writeStatus = async (noteId: string, status: NoteStatus | null) => {
     setSaving(true);
     try {
-      onStatusChanged(await api.setNoteWorkflowStatus(noteId, status, localDateString()));
+      const outcome = await api.setNoteWorkflowStatus(noteId, status, localDateString());
+      onStatusChanged(outcome.note);
+      offerUndoIfReopened(noteTitle, outcome, onStatusChanged);
     } catch (error) {
       showErrorToast(error, `Could not set the status of ${noteTitle}`);
     } finally {
