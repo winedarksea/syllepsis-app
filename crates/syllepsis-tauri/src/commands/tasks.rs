@@ -55,17 +55,26 @@ pub async fn find_unfinished_follow_up(
     .await
 }
 
-/// Put a task just reopened from Done or Cancelled back with its own completion date (see
-/// `syllepsis_core::app::tasks::reopening_undo`). A metadata write like `set_note_workflow_status`,
-/// so it stays sync under the book lock with the other note writes.
+/// Undo the reopening `token` names (from `set_note_workflow_status`): core restores what it
+/// captured itself, or refuses with a conflict if the task changed since (see
+/// `syllepsis_core::app::tasks::reopening_undo`). Open editors reload, as after any write behind them.
 #[tauri::command]
 pub fn undo_task_reopening(
+    app_handle: AppHandle,
     state: State<AppState>,
-    request: tasks::UndoTaskReopeningRequest,
+    note_id: String,
+    token: String,
 ) -> Result<syllepsis_core::app::NoteDto, String> {
     with_book!(state, book, {
-        let restored = tasks::undo_task_reopening(book, request).map_err(|e| e.to_string())?;
+        let reopening = state
+            .task_reopening_undos
+            .lock()
+            .unwrap()
+            .take(&token, &note_id)
+            .map_err(|e| e.to_string())?;
+        let restored = tasks::undo_task_reopening(book, &reopening).map_err(|e| e.to_string())?;
         state.invalidate_derived_caches(CacheScope::for_note_ids([restored.id.as_str()]));
+        crate::commands::llm::emit_note_updated(&app_handle, restored.id.clone());
         Ok(restored)
     })
 }

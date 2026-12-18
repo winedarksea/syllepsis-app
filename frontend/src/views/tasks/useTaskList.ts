@@ -65,7 +65,7 @@ export interface TaskListState {
 export function useTaskList(scope: TaskListScope): TaskListState {
   const bookPath = useStore((state) => state.book?.path ?? null);
   const [tasks, setTasks] = useState<TaskEntry[] | null>(() => cachedTasksFor(bookPath, scope));
-  // The entries as shown, for a status change to know what it is changing from.
+  // The entries as shown, for a reopening toast to name the task as the list does.
   const shownTasksRef = useRef(tasks);
   useEffect(() => { shownTasksRef.current = tasks; }, [tasks]);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -124,7 +124,7 @@ export function useTaskList(scope: TaskListScope): TaskListState {
 
   const changeTaskStatus = useCallback(async (taskId: string, status: NoteStatus | null) => {
     const listKeyAtStart = shownListKey(bookPath, scope);
-    const before = shownTasksRef.current?.find((task) => task.id === taskId);
+    const shownTask = shownTasksRef.current?.find((task) => task.id === taskId);
     // The scope or book changed meanwhile: the list on screen is another one, already being read
     // fresh by the effect, so patching or rereading under the old scope would replace it.
     const showSaved = (saved: NoteDto) => {
@@ -135,14 +135,10 @@ export function useTaskList(scope: TaskListScope): TaskListState {
     };
     setBusyTaskId(taskId);
     try {
-      const saved = await api.setNoteWorkflowStatus(taskId, status, localDateString());
-      showSaved(saved);
-      if (before) {
-        offerUndoIfReopened({
-          noteId: taskId, title: taskDisplayTitle(before), status: before.status ?? null,
-          completed: before.completed ?? null, started: before.started ?? null,
-        }, saved, showSaved);
-      }
+      const outcome = await api.setNoteWorkflowStatus(taskId, status, localDateString());
+      showSaved(outcome.note);
+      const title = shownTask ? taskDisplayTitle(shownTask) : taskDisplayTitle(outcome.note);
+      offerUndoIfReopened(title, outcome, showSaved);
     } catch (error) {
       showErrorToast(error, 'Could not change the status');
     } finally {

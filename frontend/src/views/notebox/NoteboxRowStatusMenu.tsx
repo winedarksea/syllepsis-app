@@ -40,16 +40,11 @@ export function NoteboxRowStatusMenu({
   const currentLabel = noteStatusLabel(currentStatus);
 
   const writeStatus = async (noteId: string, status: NoteStatus | null) => {
-    const { dates } = note.metadata;
-    const before = {
-      noteId, title: noteTitle, status: currentStatus,
-      completed: dates.completed?.date ?? null, started: dates.started?.date ?? null,
-    };
     setSaving(true);
     try {
-      const saved = await api.setNoteWorkflowStatus(noteId, status, localDateString());
-      onStatusChanged(saved);
-      offerUndoIfReopened(before, saved, onStatusChanged);
+      const outcome = await api.setNoteWorkflowStatus(noteId, status, localDateString());
+      onStatusChanged(outcome.note);
+      offerUndoIfReopened(noteTitle, outcome, onStatusChanged);
     } catch (error) {
       showErrorToast(error, `Could not set the status of ${noteTitle}`);
     } finally {

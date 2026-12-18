@@ -159,32 +159,30 @@ test('mock status change stamps and clears dates like core, and the completion l
   await ready;
   const meter = (await call('task_list', { todayDate: '2026-12-20' }))
     .find((task: { title: string }) => task.title === 'Calibrate SPL meter');
-  const finished = await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' });
+  const finished = (await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' })).note;
   assert.deepEqual(finished.metadata.dates.completed, { date: '2026-12-20' });
   const log = await call('completion_log', { todayDate: '2026-12-20' });
   assert.deepEqual(log.days.map((day: { date: string }) => day.date), ['2026-12-20']);
-  const reopened = await call('set_note_workflow_status', { id: meter.id, status: 'open', todayDate: '2026-12-21' });
+  const reopened = (await call('set_note_workflow_status', { id: meter.id, status: 'open', todayDate: '2026-12-21' })).note;
   assert.equal('completed' in reopened.metadata.dates, false);
   assert.equal((await call('completion_log', { todayDate: '2026-12-21' })).days.length, 0);
 });
 
-test('mock undo of a reopening restores the original completion day, and refuses once the task moved on', async () => {
+test('mock undo of a reopening restores the original completion day, and refuses a stale token', async () => {
   const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
   await ready;
   const meter = (await call('task_list', { todayDate: '2026-12-20' }))
     .find((task: { title: string }) => task.title === 'Calibrate SPL meter');
-  await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' });
-  await call('set_note_workflow_status', { id: meter.id, status: 'open', todayDate: '2026-12-21' });
-  const request = {
-    note_id: meter.id, previous_status: 'done', previous_completed: '2026-12-20', previous_started: meter.started, reopened_status: 'open',
-  };
-  const restored = await call('undo_task_reopening', { request });
+  const finished = await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' });
+  assert.equal(finished.reopening_undo_token, undefined);
+  const first = await call('set_note_workflow_status', { id: meter.id, status: 'open', todayDate: '2026-12-21' });
+  const restored = await call('undo_task_reopening', { noteId: meter.id, token: first.reopening_undo_token });
   assert.equal(restored.metadata.status, 'done');
   assert.deepEqual(restored.metadata.dates.completed, { date: '2026-12-20' });
   assert.notEqual(restored.metadata.task_history.at(-1).event, 'reopened');
-  await call('set_note_workflow_status', { id: meter.id, status: 'active', todayDate: '2026-12-21' });
+  const second = await call('set_note_workflow_status', { id: meter.id, status: 'active', todayDate: '2026-12-21' });
   await call('set_note_workflow_status', { id: meter.id, status: 'deferred', todayDate: '2026-12-21' });
-  await assert.rejects(call('undo_task_reopening', { request: { ...request, reopened_status: 'active' } }), /conflict/);
+  await assert.rejects(call('undo_task_reopening', { noteId: meter.id, token: second.reopening_undo_token }), /conflict/);
 });
 
 test('mock completion log leaves archived tasks out unless asked, and marks them', async () => {
@@ -192,7 +190,7 @@ test('mock completion log leaves archived tasks out unless asked, and marks them
   await ready;
   const meter = (await call('task_list', { todayDate: '2026-12-20' }))
     .find((task: { title: string }) => task.title === 'Calibrate SPL meter');
-  const finished = await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' });
+  const finished = (await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' })).note;
   const lifecycle = { ...finished.metadata.lifecycle, archived: true };
   await call('update_note', { note: { ...finished, metadata: { ...finished.metadata, lifecycle } } });
   assert.equal((await call('completion_log', { todayDate: '2026-12-20' })).days.length, 0);

@@ -72,7 +72,7 @@ pub fn record_task_finish_or_reopening(
         .push(TaskHistoryEvent::new(event, today));
 }
 
-pub(super) fn absolute_flex_date(date: NaiveDate) -> FlexDate {
+fn absolute_flex_date(date: NaiveDate) -> FlexDate {
     FlexDate {
         date: Some(date),
         ..Default::default()

@@ -130,36 +130,45 @@ export function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
   return recordTaskFinishOrReopening(metadata.status, { ...metadata, status: nextStatus || undefined, dates }, todayDate);
 }
 
-/** core tasks::reopening_undo::undo_task_reopening (the handoff mark is left as the reopening set it). */
-function undoTaskReopening(state, request) {
-  const note = state.noteById(request.note_id);
-  const { metadata } = note;
-  const history = metadata.task_history ?? [];
-  const stillJustReopened = (metadata.status ?? null) === (request.reopened_status ?? null)
-    && !metadata.dates.completed && history.at(-1)?.event === 'reopened';
-  if (!stillJustReopened) throw new Error(`conflict: '${note.title}' changed after it was reopened, so the reopening was not undone`);
-  const dates = { ...metadata.dates, updated: nowIso() };
-  if (request.previous_completed) dates.completed = { date: request.previous_completed };
-  if ((dates.started?.date ?? null) !== (request.previous_started ?? null)) {
-    if (request.previous_started) dates.started = { date: request.previous_started };
-    else delete dates.started;
+// core tasks::reopening_undo: the status fields a status change can move, captured before and
+// after a reopening; Undo restores the first only while the note still holds exactly the second.
+const taskStatusFields = ({ status, dates, task_history, handoff }) => JSON.stringify({
+  status: status ?? null, completed: dates.completed ?? null, started: dates.started ?? null,
+  task_history: task_history ?? [], handoff: handoff ?? null,
+});
+
+function setWorkflowStatusReportingReopening(state, reopeningUndos, { id, status, todayDate }) {
+  const note = state.noteById(id);
+  const saved = state.storeNote({ ...note, metadata: applyWorkflowStatusChange(note.metadata, status, todayDate) });
+  if (!isFinishedStatus(note.metadata.status) || isFinishedStatus(status)) return { note: saved };
+  reopeningUndos.issued += 1;
+  const token = `reopening-${reopeningUndos.issued}`;
+  reopeningUndos.byToken.set(token, { noteId: id, before: note.metadata, after: taskStatusFields(saved.metadata) });
+  return { note: saved, reopening_undo_token: token };
+}
+
+function undoTaskReopening(state, reopeningUndos, { noteId, token }) {
+  const reopening = reopeningUndos.byToken.get(token);
+  reopeningUndos.byToken.delete(token);
+  if (reopening?.noteId !== noteId) throw new Error('conflict: this reopening can no longer be undone, so the task was left as it is');
+  const note = state.noteById(noteId);
+  if (taskStatusFields(note.metadata) !== reopening.after) {
+    throw new Error(`conflict: '${note.title}' changed after it was reopened, so it was left as it is`);
   }
-  return state.storeNote({
-    ...note, metadata: { ...metadata, status: request.previous_status, dates, task_history: history.slice(0, -1) },
-  });
+  const { status, task_history, handoff, dates: { completed, started } } = reopening.before;
+  const dates = { ...note.metadata.dates, completed, started, updated: nowIso() };
+  return state.storeNote({ ...note, metadata: { ...note.metadata, status, task_history, handoff, dates } });
 }
 
 export function taskHandlers(state) {
+  const reopeningUndos = { byToken: new Map(), issued: 0 };
   return {
     task_list: ({ todayDate, scope }) => taskList(state, todayDate, scope ?? 'tasks'),
     completion_log: ({ todayDate, includeArchived }) => ({
       ...completionLog(taskList(state, todayDate, 'tasks', includeArchived)),
       history: taskHistory(visibleNotes(state, includeArchived)),
     }),
-    set_note_workflow_status: ({ id, status, todayDate }) => {
-      const note = state.noteById(id);
-      return state.storeNote({ ...note, metadata: applyWorkflowStatusChange(note.metadata, status, todayDate) });
-    },
-    undo_task_reopening: ({ request }) => undoTaskReopening(state, request),
+    set_note_workflow_status: (args) => setWorkflowStatusReportingReopening(state, reopeningUndos, args),
+    undo_task_reopening: (args) => undoTaskReopening(state, reopeningUndos, args),
   };
 }

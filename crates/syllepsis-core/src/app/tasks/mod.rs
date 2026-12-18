@@ -26,7 +26,10 @@ pub use follow_up::{
     FinishTaskWithFollowUpRequest,
 };
 pub use history::{build_task_history, known_task_events, TaskHistoryDay, TaskHistoryEntry};
-pub use reopening_undo::{undo_task_reopening, UndoTaskReopeningRequest};
+pub use reopening_undo::{
+    set_note_workflow_status_reporting_reopening, undo_task_reopening, TaskReopening,
+    TaskReopeningUndos, WorkflowStatusChange, WorkflowStatusChangeOutcome,
+};
 pub use status_dates::{
     apply_workflow_status_change, is_finished_task_status, parse_client_local_date,
     record_task_finish_or_reopening,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
 import { useToastStore } from '../../lib/toastStore';
-import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry } from '../../types';
+import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry, WorkflowStatusChangeOutcome } from '../../types';
 import { TasksView } from './TasksView';
 import { taskEntry } from './taskTestFixtures';
 import { forgetCachedTaskListForTests } from './useTaskList';
@@ -61,7 +61,7 @@ beforeEach(() => {
     ],
   });
   vi.mocked(api.taskList).mockReset().mockResolvedValue(tasks);
-  vi.mocked(api.setNoteWorkflowStatus).mockReset().mockImplementation(async (id, status) => savedNote(id, status));
+  vi.mocked(api.setNoteWorkflowStatus).mockReset().mockImplementation(async (id, status) => ({ note: savedNote(id, status) }));
   createNoteAndOpenEditor.mockReset().mockResolvedValue({ id: 'new' });
 });
 
@@ -142,7 +142,8 @@ describe('TasksView', () => {
     await waitFor(() => expect(api.taskList).toHaveBeenCalledTimes(2));
   });
 
-  it('reopening from the status menu offers Undo, which restores the cancelled task with its own date', async () => {
+  it('reopening from the status menu offers Undo with core\'s token, and Undo shows the restored task', async () => {
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValueOnce({ note: savedNote('dropped', 'open'), reopening_undo_token: 'token-1' });
     vi.mocked(api.undoTaskReopening).mockResolvedValue(savedNote('dropped', 'cancelled'));
     render(<TasksView />);
     await screen.findByText('Dropped idea');
@@ -150,14 +151,11 @@ describe('TasksView', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
     await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('dropped', 'open', expect.any(String)));
     await waitFor(() => pressToastUndo('Reopened “Dropped idea”'));
-    expect(api.undoTaskReopening).toHaveBeenCalledWith({
-      note_id: 'dropped', previous_status: 'cancelled', previous_completed: '2026-07-01',
-      previous_started: null, reopened_status: 'open',
-    });
+    expect(api.undoTaskReopening).toHaveBeenCalledWith('dropped', 'token-1');
     await waitFor(() => expect(api.taskList).toHaveBeenCalledTimes(3));
   });
 
-  it('dragging a done card back to In progress offers Undo; finishing a task offers none', async () => {
+  it('dragging a done card back to In progress offers Undo; a change core reports as no reopening offers none', async () => {
     vi.mocked(api.undoTaskReopening).mockResolvedValue(savedNote('archived', 'done'));
     render(<TasksView />);
     await screen.findByText('Buy rope');
@@ -165,20 +163,34 @@ describe('TasksView', () => {
       const dataTransfer = { effectAllowed: '', setData: vi.fn(), getData: vi.fn(() => taskId) };
       fireEvent.drop(column(label), { dataTransfer });
     };
-    dropTask('fresh', 'Done');
-    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('fresh', 'done', expect.any(String)));
+    // The list shows Old chore as Done, but the stored note was already reopened elsewhere: core
+    // answers without a token, so no toast offers to "restore" a finish that is no longer there.
+    dropTask('archived', 'In progress');
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('archived', 'active', expect.any(String)));
     expect(useToastStore.getState().queuedToasts).toHaveLength(0);
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValueOnce({ note: savedNote('archived', 'active'), reopening_undo_token: 'token-2' });
     dropTask('archived', 'In progress');
     await waitFor(() => pressToastUndo('Reopened “Old chore”'));
-    expect(api.undoTaskReopening).toHaveBeenCalledWith(expect.objectContaining({
-      note_id: 'archived', previous_status: 'done', previous_completed: '2026-01-01', reopened_status: 'active',
-    }));
+    expect(api.undoTaskReopening).toHaveBeenCalledWith('archived', 'token-2');
+  });
+
+  it('an Undo refused because the task changed since says so and leaves the list alone', async () => {
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValueOnce({ note: savedNote('dropped', 'open'), reopening_undo_token: 'token-3' });
+    vi.mocked(api.undoTaskReopening).mockRejectedValue("conflict: 'Dropped idea' changed after it was reopened, so it was left as it is");
+    render(<TasksView />);
+    await screen.findByText('Dropped idea');
+    fireEvent.click(screen.getByRole('button', { name: /Change status of Dropped idea/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
+    await waitFor(() => pressToastUndo('Reopened “Dropped idea”'));
+    await waitFor(() => expect(useToastStore.getState().queuedToasts.map((toast) => toast.message))
+      .toContain('“Dropped idea” changed after it was reopened, so it was left as it is.'));
+    expect(api.taskList).toHaveBeenCalledTimes(2);
   });
 
   it('a status change that lands after a scope switch leaves the new scope\'s list alone', async () => {
     render(<TasksView />);
     await screen.findByText('Buy rope');
-    let finishStatusChange: (note: NoteDto) => void = () => {};
+    let finishStatusChange: (outcome: WorkflowStatusChangeOutcome) => void = () => {};
     vi.mocked(api.setNoteWorkflowStatus).mockReturnValueOnce(new Promise((resolve) => { finishStatusChange = resolve; }));
     fireEvent.click(screen.getByRole('button', { name: /Status: No status\. Change status of Buy rope/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In progress' }));
@@ -188,7 +200,7 @@ describe('TasksView', () => {
     openFilters();
     fireEvent.click(screen.getByRole('button', { name: 'All notes' }));
     await screen.findByText('Plain musing');
-    await act(async () => finishStatusChange(savedNote('fresh', 'active')));
+    await act(async () => finishStatusChange({ note: savedNote('fresh', 'active') }));
 
     // No reread under the old "Tasks" scope, and the All-notes list stays on screen.
     expect(vi.mocked(api.taskList).mock.calls.map((call) => call[1])).toEqual(['tasks', 'all_notes']);

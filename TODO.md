@@ -449,7 +449,7 @@ Branch `ux/review-wave-2026-12-13`, merged to main (not pushed). Plan: `~/.claud
 Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, light and dark). Not checked in the desktop app or on the A03s.
 
 **Defaults chosen in the plan (change them if they are wrong):**
-- Reopening a Done or Cancelled task clears `dates.completed`, and no history is kept. **Confirmed 2026-12-17**, on condition that a reopening is hard to do by accident: a reopening from the Tasks list, board (menu, drag, phone Move) or a Notebox row now shows "Reopened “title”" with Undo, which restores the status and the exact earlier dates (`undo_task_reopening`, refused if the task changed since). The editor's property strip has no toast.
+- Reopening a Done or Cancelled task clears `dates.completed`, and no history is kept. **Confirmed 2026-12-17**, on condition that a reopening is hard to do by accident: a reopening from the Tasks list, board (menu, drag, phone Move) or a Notebox row now shows "Reopened “title”" with Undo, which restores the status, dates, history and handoff exactly as core captured them at the reopening (`undo_task_reopening`, memory-only token; refused if the task changed since, and forgotten on restart). The editor's property strip has no toast.
 - The completion log has an "Include archived" toggle (off by default, not persisted), built 2026-12-17: archived tasks are listed with an "Archived" tag; hidden, category-hidden and trashed notes stay out.
 - "Todo archive (days)" only folds tasks in the display and never writes notes.
 - Import drafts are stashed in memory per book, never in localStorage.

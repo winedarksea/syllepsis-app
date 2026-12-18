@@ -3,6 +3,9 @@
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, State};
 
+use syllepsis_core::app::tasks::{
+    set_note_workflow_status_reporting_reopening, WorkflowStatusChangeOutcome,
+};
 use syllepsis_core::app::{commands as app, dto::NoteDto};
 use syllepsis_core::model::{NoteStatus, NoteVisibility, ObjectType};
 use syllepsis_core::sort::RenderItem;
@@ -304,18 +307,33 @@ fn save_note_recording_owed_cleanup(
     })
 }
 
+/// A reopening (Done or Cancelled to an open status) is kept for Undo and answered with its token.
+/// An editor showing the note reloads (or, with unsaved edits, asks): its autosave would otherwise
+/// write the old status back.
 #[tauri::command]
 pub fn set_note_workflow_status(
+    app_handle: AppHandle,
     state: State<AppState>,
     id: String,
     status: Option<NoteStatus>,
     today_date: String,
-) -> Result<NoteDto, String> {
+) -> Result<WorkflowStatusChangeOutcome, String> {
     with_book!(state, book, {
-        let updated = app::set_note_workflow_status(book, &id, status, &today_date)
+        let change = set_note_workflow_status_reporting_reopening(book, &id, status, &today_date)
             .map_err(|e| e.to_string())?;
-        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
-        Ok(updated)
+        state.invalidate_derived_caches(CacheScope::for_note_ids([change.note.id.as_str()]));
+        crate::commands::llm::emit_note_updated(&app_handle, change.note.id.clone());
+        let reopening_undo_token = change.reopening.map(|reopening| {
+            state
+                .task_reopening_undos
+                .lock()
+                .unwrap()
+                .remember(reopening)
+        });
+        Ok(WorkflowStatusChangeOutcome {
+            note: change.note,
+            reopening_undo_token,
+        })
     })
 }
 

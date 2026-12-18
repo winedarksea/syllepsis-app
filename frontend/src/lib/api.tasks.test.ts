@@ -21,13 +21,9 @@ describe('task api wrappers', () => {
     expect(invoke).toHaveBeenLastCalledWith('completion_log', { todayDate: '2026-07-04', includeArchived: true });
   });
 
-  it('send an undo of a reopening as one request', async () => {
-    const request = {
-      note_id: 'task', previous_status: 'done' as const, previous_completed: '2026-07-01',
-      previous_started: null, reopened_status: 'open' as const,
-    };
-    await api.undoTaskReopening(request);
-    expect(invoke).toHaveBeenLastCalledWith('undo_task_reopening', { request });
+  it('send an undo of a reopening as its note and token only', async () => {
+    await api.undoTaskReopening('task', 'token-1');
+    expect(invoke).toHaveBeenLastCalledWith('undo_task_reopening', { noteId: 'task', token: 'token-1' });
   });
 
   it('are read-only, so they never mark held list views stale', () => {

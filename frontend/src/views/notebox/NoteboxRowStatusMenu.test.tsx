@@ -81,13 +81,11 @@ describe('the follow-up entry of a row\'s status menu', () => {
 });
 
 describe('reopening from a row\'s status menu', () => {
-  it('offers Undo, which sends back the completion date the task had', async () => {
+  it('offers Undo with core\'s token, and shows the restored note', async () => {
     const done = taskPreview('done');
-    done.metadata.dates = { ...done.metadata.dates, completed: { date: '2026-12-01' } };
     const reopened = { ...done, metadata: { ...done.metadata, status: 'open' as const } };
-    const restored = { ...done };
-    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue(reopened);
-    vi.mocked(api.undoTaskReopening).mockResolvedValue(restored);
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ note: reopened, reopening_undo_token: 'token-1' });
+    vi.mocked(api.undoTaskReopening).mockResolvedValue(done);
     const onStatusChanged = vi.fn();
     openStatusMenu(done, onStatusChanged);
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
@@ -95,17 +93,15 @@ describe('reopening from a row\'s status menu', () => {
     await waitFor(() => expect(onStatusChanged).toHaveBeenCalledWith(reopened));
     const toast = useToastStore.getState().queuedToasts.find((candidate) => candidate.message === 'Reopened “Order compost”');
     toast?.action?.onAction();
-    expect(api.undoTaskReopening).toHaveBeenCalledWith({
-      note_id: 'task', previous_status: 'done', previous_completed: '2026-12-01', previous_started: null, reopened_status: 'open',
-    });
-    await waitFor(() => expect(onStatusChanged).toHaveBeenLastCalledWith(restored));
+    expect(api.undoTaskReopening).toHaveBeenCalledWith('task', 'token-1');
+    await waitFor(() => expect(onStatusChanged).toHaveBeenLastCalledWith(done));
   });
 
-  it('offers nothing for a change between open statuses', async () => {
-    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...taskPreview('active') });
+  it('offers nothing when core reports no reopening', async () => {
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ note: taskPreview('open') });
     const onStatusChanged = vi.fn();
-    openStatusMenu(taskPreview('open'), onStatusChanged);
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'In progress' }));
+    openStatusMenu(taskPreview('done'), onStatusChanged);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
     await waitFor(() => expect(onStatusChanged).toHaveBeenCalled());
     expect(useToastStore.getState().queuedToasts).toHaveLength(0);
   });

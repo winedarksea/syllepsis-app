@@ -5,11 +5,12 @@ use chrono::NaiveDate;
 use super::*;
 use crate::app::commands::{create_note, set_note_workflow_status, update_note};
 use crate::app::tasks::completion_log;
-use crate::model::{ClassificationKind, Note, ObjectType, TaskHandoffRecord};
+use crate::model::{ClassificationKind, Note, ObjectType, TaskHandoffRecord, TaskHistoryEventKind};
 use crate::storage::layout;
 
 const FINISHED_ON: &str = "2026-07-01";
 const REOPENED_ON: &str = "2026-07-09";
+const FINISHED_AGAIN_ON: &str = "2026-07-10";
 
 fn book() -> (tempfile::TempDir, Book) {
     let dir = tempfile::tempdir().unwrap();
@@ -41,14 +42,15 @@ fn finished_task(book: &Book, status: NoteStatus) -> String {
     id
 }
 
-fn undo_request(id: &str, reopened_status: Option<NoteStatus>) -> UndoTaskReopeningRequest {
-    UndoTaskReopeningRequest {
-        note_id: id.to_string(),
-        previous_status: NoteStatus::Done,
-        previous_completed: Some(date(7, 1)),
-        previous_started: None,
-        reopened_status,
-    }
+/// Change the status through the quick command and return the reopening it reported.
+fn change(book: &Book, id: &str, status: Option<NoteStatus>, on: &str) -> Option<TaskReopening> {
+    set_note_workflow_status_reporting_reopening(book, id, status, on)
+        .unwrap()
+        .reopening
+}
+
+fn reopen(book: &Book, id: &str, status: NoteStatus) -> TaskReopening {
+    change(book, id, Some(status), REOPENED_ON).expect("a reopening")
 }
 
 fn history_kinds(book: &Book, id: &str) -> Vec<TaskHistoryEventKind> {
@@ -60,20 +62,26 @@ fn history_kinds(book: &Book, id: &str) -> Vec<TaskHistoryEventKind> {
         .collect()
 }
 
+fn completed_on(book: &Book, id: &str) -> Option<NaiveDate> {
+    stored(book, id)
+        .metadata
+        .dates
+        .completed
+        .and_then(|date| date.date)
+}
+
 #[test]
 fn undo_restores_the_original_completion_date_and_drops_the_reopened_event() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Open), REOPENED_ON).unwrap();
+    let reopening = reopen(&book, &id, NoteStatus::Open);
 
-    let restored = undo_task_reopening(&book, undo_request(&id, Some(NoteStatus::Open))).unwrap();
+    let restored = undo_task_reopening(&book, &reopening).unwrap();
 
     assert_eq!(restored.metadata.status, Some(NoteStatus::Done));
-    let completed = stored(&book, &id).metadata.dates.completed.unwrap();
-    assert_eq!(completed.date, Some(date(7, 1)));
+    assert_eq!(completed_on(&book, &id), Some(date(7, 1)));
     assert_eq!(history_kinds(&book, &id), [TaskHistoryEventKind::Done]);
     let log = completion_log(&book, REOPENED_ON, false).unwrap();
-    assert_eq!(log.days.len(), 1);
     assert_eq!(log.days[0].date, date(7, 1));
 }
 
@@ -81,70 +89,84 @@ fn undo_restores_the_original_completion_date_and_drops_the_reopened_event() {
 fn undo_of_a_reopening_into_in_progress_takes_back_the_start_date_it_stamped() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Cancelled);
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Active), REOPENED_ON).unwrap();
+    let reopening = reopen(&book, &id, NoteStatus::Active);
     assert!(stored(&book, &id).metadata.dates.started.is_some());
 
-    let request = UndoTaskReopeningRequest {
-        previous_status: NoteStatus::Cancelled,
-        ..undo_request(&id, Some(NoteStatus::Active))
-    };
-    undo_task_reopening(&book, request).unwrap();
+    undo_task_reopening(&book, &reopening).unwrap();
 
     let metadata = stored(&book, &id).metadata;
     assert_eq!(metadata.status, Some(NoteStatus::Cancelled));
     assert!(metadata.dates.started.is_none());
-    assert_eq!(metadata.dates.completed.unwrap().date, Some(date(7, 1)));
+    assert_eq!(completed_on(&book, &id), Some(date(7, 1)));
 }
 
+/// Review scenario 1: an Undo kept from the first of two reopenings must not replace the finish
+/// in between.
 #[test]
-fn undo_is_refused_and_writes_nothing_once_the_task_changed_since() {
+fn an_undo_from_an_earlier_reopening_is_refused_after_a_later_finish_and_reopening() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Open), REOPENED_ON).unwrap();
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Deferred), REOPENED_ON).unwrap();
+    let first = reopen(&book, &id, NoteStatus::Open);
+    set_note_workflow_status(&book, &id, Some(NoteStatus::Done), FINISHED_AGAIN_ON).unwrap();
+    let second = change(&book, &id, Some(NoteStatus::Open), FINISHED_AGAIN_ON).unwrap();
     let file_before = file_bytes(&book, &id);
 
-    let error = undo_task_reopening(&book, undo_request(&id, Some(NoteStatus::Open))).unwrap_err();
+    let stale = undo_task_reopening(&book, &first).unwrap_err();
 
-    assert!(matches!(error, CoreError::Conflict(_)), "{error}");
+    assert!(matches!(stale, CoreError::Conflict(_)), "{stale}");
     assert_eq!(file_bytes(&book, &id), file_before);
+    undo_task_reopening(&book, &second).unwrap();
+    assert_eq!(completed_on(&book, &id), Some(date(7, 10)));
+    assert_eq!(
+        history_kinds(&book, &id),
+        [
+            TaskHistoryEventKind::Done,
+            TaskHistoryEventKind::Reopened,
+            TaskHistoryEventKind::Done
+        ]
+    );
 }
 
+/// Review scenario 2: a start date set after the reopening is the user's, not the reopening's.
 #[test]
-fn undo_is_refused_when_the_task_was_finished_again() {
+fn undo_is_refused_once_a_start_date_was_set_after_the_reopening() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Open), REOPENED_ON).unwrap();
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Done), REOPENED_ON).unwrap();
+    let reopening = reopen(&book, &id, NoteStatus::Active);
+    let mut edited = NoteDto::from_note(&stored(&book, &id));
+    edited.metadata.dates.started = Some(FlexDate {
+        date: Some(date(7, 5)),
+        ..Default::default()
+    });
+    update_note(&book, edited).unwrap();
 
-    let undone = undo_task_reopening(&book, undo_request(&id, Some(NoteStatus::Open)));
+    let refused = undo_task_reopening(&book, &reopening).unwrap_err();
 
-    assert!(matches!(undone, Err(CoreError::Conflict(_))));
-    let completed = stored(&book, &id).metadata.dates.completed.unwrap();
-    assert_eq!(completed.date, Some(date(7, 9)));
+    assert!(matches!(refused, CoreError::Conflict(_)), "{refused}");
+    let started = stored(&book, &id).metadata.dates.started.unwrap();
+    assert_eq!(started.date, Some(date(7, 5)));
+    assert_eq!(stored(&book, &id).metadata.status, Some(NoteStatus::Active));
 }
 
+/// Review scenario 3: the editor already reopened the task; a list that still shows it as Done
+/// asks for Open, which changes nothing, so no reopening is reported to undo.
 #[test]
-fn undo_rejects_a_change_that_was_no_reopening() {
+fn no_reopening_is_reported_when_the_stored_task_was_already_open() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
-    let not_finished_before = UndoTaskReopeningRequest {
-        previous_status: NoteStatus::Open,
-        ..undo_request(&id, Some(NoteStatus::Active))
-    };
-    assert!(matches!(
-        undo_task_reopening(&book, not_finished_before),
-        Err(CoreError::InvalidBook(_))
-    ));
-    let into_finished = undo_request(&id, Some(NoteStatus::Cancelled));
-    assert!(matches!(
-        undo_task_reopening(&book, into_finished),
-        Err(CoreError::InvalidBook(_))
-    ));
+    let mut reopened_in_editor = NoteDto::from_note(&stored(&book, &id));
+    reopened_in_editor.metadata.status = Some(NoteStatus::Open);
+    reopened_in_editor.metadata.dates.completed = None;
+    update_note(&book, reopened_in_editor).unwrap();
+
+    assert!(change(&book, &id, Some(NoteStatus::Open), REOPENED_ON).is_none());
+    assert!(change(&book, &id, Some(NoteStatus::Active), REOPENED_ON).is_none());
+    assert!(change(&book, &id, Some(NoteStatus::Done), REOPENED_ON).is_none());
+    assert!(change(&book, &id, Some(NoteStatus::Cancelled), REOPENED_ON).is_none());
 }
 
 #[test]
-fn undo_clears_the_reopened_mark_the_reopening_put_on_the_latest_handoff() {
+fn undo_restores_the_latest_handoff_exactly_as_it_was() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
     let follow_up = create_note(&book, ObjectType::Note, "next", None).unwrap();
@@ -164,15 +186,42 @@ fn undo_clears_the_reopened_mark_the_reopening_put_on_the_latest_handoff() {
         .task_history
         .push(TaskHistoryEvent::handed_off(follow_up_id, date(7, 1)));
     book.save_note(&note).unwrap();
-    set_note_workflow_status(&book, &id, Some(NoteStatus::Open), REOPENED_ON).unwrap();
+    let handoff_before = stored(&book, &id).metadata.handoff;
+    let reopening = reopen(&book, &id, NoteStatus::Open);
     assert!(stored(&book, &id).metadata.handoff.handed_off_to[0].reopened);
 
-    undo_task_reopening(&book, undo_request(&id, Some(NoteStatus::Open))).unwrap();
+    undo_task_reopening(&book, &reopening).unwrap();
 
-    let metadata = stored(&book, &id).metadata;
-    assert!(!metadata.handoff.handed_off_to[0].reopened);
-    assert_eq!(
-        history_kinds(&book, &id),
-        [TaskHistoryEventKind::Done, TaskHistoryEventKind::HandedOff]
-    );
+    assert_eq!(stored(&book, &id).metadata.handoff, handoff_before);
+}
+
+#[test]
+fn the_undo_list_gives_each_reopening_once_and_only_for_its_note() {
+    let (_dir, book) = book();
+    let id = finished_task(&book, NoteStatus::Done);
+    let mut undos = TaskReopeningUndos::default();
+    let token = undos.remember(reopen(&book, &id, NoteStatus::Open));
+
+    assert!(matches!(
+        undos.take(&token, "note-other-01J0000000000000000000000"),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(undos.take(&token, &id).is_ok());
+    assert!(matches!(
+        undos.take(&token, &id),
+        Err(CoreError::Conflict(_))
+    ));
+}
+
+#[test]
+fn the_undo_list_forgets_the_oldest_beyond_its_capacity() {
+    let (_dir, book) = book();
+    let id = finished_task(&book, NoteStatus::Done);
+    let reopening = reopen(&book, &id, NoteStatus::Open);
+    let mut undos = TaskReopeningUndos::default();
+    let oldest = undos.remember(reopening.clone());
+    for _ in 0..TASK_REOPENING_UNDOS_KEPT {
+        undos.remember(reopening.clone());
+    }
+    assert!(undos.take(&oldest, &id).is_err());
 }

@@ -69,7 +69,7 @@ describe('Notebox task rows', () => {
   it('shows status and due date, and changes the status from a sibling control', async () => {
     const task = taskNote();
     activeNotes = [task];
-    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...task, metadata: { ...task.metadata, status: 'done' } });
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ note: { ...task, metadata: { ...task.metadata, status: 'done' } } });
     render(<UnsortedQueue />);
 
     await screen.findByText('Order compost');
@@ -116,7 +116,7 @@ describe('Notebox task rows', () => {
   it('Done on an unlocked PIN-locked task stays a plain change: core refuses its follow-up', async () => {
     const task = { ...taskNote(), body: '- [ ] book the van\n', pin_locked: true, unlocked: true };
     activeNotes = [task];
-    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...task, metadata: { ...task.metadata, status: 'done' } });
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ note: { ...task, metadata: { ...task.metadata, status: 'done' } } });
     render(<UnsortedQueue />);
     await screen.findByText('Order compost');
 

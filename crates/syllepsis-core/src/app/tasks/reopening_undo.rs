@@ -1,120 +1,182 @@
-//! Undo of a reopening: puts a task just reopened from Done or Cancelled back as it was.
+//! Undo of a reopening: puts a task just reopened from Done or Cancelled back exactly as it was.
 //!
-//! Reopening clears `dates.completed` and keeps no copy (see [`super::status_dates`]), so the
-//! client, which listed the task before the change, sends back the dates it held. Setting Done
-//! again instead would stamp today as the completion day and log a second finish.
+//! Reopening clears `dates.completed` and keeps no copy in the note (see [`super::status_dates`]).
+//! So the quick status command ([`set_note_workflow_status_reporting_reopening`]) captures the
+//! task's status fields before and after the one reopening it saved, as a [`TaskReopening`];
+//! the caller keeps it (the app in memory, [`TaskReopeningUndos`]) and the client holds only a
+//! token. Nothing the client sends decides what is restored, so a stale list cannot invent a
+//! reopening or a completion date.
 //!
-//! The reopened task is taken back, not finished again: the Reopened event the reopening added is
-//! dropped, so the history reads as if the slip never happened (a fresh Done event would date the
-//! finish to today; keeping Reopened would leave a finished task the history calls open).
+//! [`undo_task_reopening`] restores the "before" fields only while the note still holds exactly
+//! the "after" ones; any later change to them (a new finish or reopening, a date set in the
+//! editor) refuses with [`CoreError::Conflict`] rather than overwrite it. Restoring the earlier
+//! history drops the Reopened event, so the history reads as if the slip never happened (a fresh
+//! Done event would date the finish to today). The body and every other field are left alone.
 //!
 //! Like `set_note_workflow_status` this writes metadata only, so a PIN-locked note's sealed body
-//! is saved back untouched, and it goes through the same plain save.
+//! is saved back untouched, through the same plain save.
 
-use chrono::{NaiveDate, Utc};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::status_dates::{absolute_flex_date, is_finished_task_status};
+use super::parse_client_local_date;
+use super::status_dates::{apply_workflow_status_change, is_finished_task_status};
 use crate::app::NoteDto;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
-use crate::model::{Metadata, NoteStatus, TaskHistoryEvent, TaskHistoryEventKind};
+use crate::model::{FlexDate, Metadata, NoteStatus, TaskHandoff, TaskHistoryEvent};
 use crate::storage::{Book, NoteStore};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct UndoTaskReopeningRequest {
-    pub note_id: String,
-    /// Done or Cancelled: the status the reopening left.
-    pub previous_status: NoteStatus,
-    /// The task's absolute completion date before the reopening (`None` when it had none).
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub previous_completed: Option<NaiveDate>,
-    /// Its absolute start date before the reopening, which stamps one when it enters In progress.
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub previous_started: Option<NaiveDate>,
-    /// The status the reopening set (`None` for no status). Any other status now means the task
-    /// changed since, and the undo is refused rather than overwrite that change.
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub reopened_status: Option<NoteStatus>,
+/// How many reopenings stay undoable at once. A toast offers Undo for seconds, so only the
+/// latest few can still be asked for; older ones are forgotten (their Undo reports so).
+pub const TASK_REOPENING_UNDOS_KEPT: usize = 32;
+
+/// Every field a workflow status change can move, as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TaskStatusFields {
+    status: Option<NoteStatus>,
+    completed: Option<FlexDate>,
+    started: Option<FlexDate>,
+    task_history: Vec<TaskHistoryEvent>,
+    handoff: TaskHandoff,
 }
 
-/// Restore the task to `previous_status` with its own dates. Refused with
-/// [`CoreError::Conflict`] when the note no longer looks just reopened: another status, a
-/// completion date, or a last history event other than Reopened.
-pub fn undo_task_reopening(book: &Book, request: UndoTaskReopeningRequest) -> CoreResult<NoteDto> {
-    if !is_finished_task_status(Some(request.previous_status))
-        || is_finished_task_status(request.reopened_status)
-    {
-        return Err(CoreError::InvalidBook(
-            "only a change from Done or Cancelled to an open status is a reopening to undo"
-                .to_string(),
+impl TaskStatusFields {
+    fn of(metadata: &Metadata) -> Self {
+        TaskStatusFields {
+            status: metadata.status,
+            completed: metadata.dates.completed.clone(),
+            started: metadata.dates.started.clone(),
+            task_history: metadata.task_history.clone(),
+            handoff: metadata.handoff.clone(),
+        }
+    }
+
+    fn restore_into(self, metadata: &mut Metadata) {
+        metadata.status = self.status;
+        metadata.dates.completed = self.completed;
+        metadata.dates.started = self.started;
+        metadata.task_history = self.task_history;
+        metadata.handoff = self.handoff;
+    }
+}
+
+/// One saved reopening: the task's status fields just before it and as the save stored them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskReopening {
+    book_root: PathBuf,
+    note_id: NoteId,
+    before: TaskStatusFields,
+    after: TaskStatusFields,
+}
+
+impl TaskReopening {
+    pub fn note_id(&self) -> &NoteId {
+        &self.note_id
+    }
+}
+
+/// What the quick status command saved, and the reopening it made, if it made one.
+#[derive(Debug, Clone)]
+pub struct WorkflowStatusChange {
+    pub note: NoteDto,
+    pub reopening: Option<TaskReopening>,
+}
+
+/// The status command's answer to the client: the saved note and, when the change reopened a
+/// finished task, the token its Undo sends back (see [`TaskReopeningUndos`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct WorkflowStatusChangeOutcome {
+    pub note: NoteDto,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub reopening_undo_token: Option<String>,
+}
+
+/// `set_note_workflow_status`, also reporting a reopening (Done or Cancelled to any open status
+/// or none) judged from the stored note, never from what a client list showed.
+pub fn set_note_workflow_status_reporting_reopening(
+    book: &Book,
+    id: &str,
+    status: Option<NoteStatus>,
+    today_date: &str,
+) -> CoreResult<WorkflowStatusChange> {
+    let today = parse_client_local_date(today_date)?;
+    let note_id = NoteId::parse(id)?;
+    let mut note = book.store.read_note(&note_id)?;
+    let before = TaskStatusFields::of(&note.metadata);
+    apply_workflow_status_change(&mut note.metadata, status, today);
+    note.metadata.dates.updated = Utc::now();
+    book.save_note(&note)?;
+    let reopened = is_finished_task_status(before.status) && !is_finished_task_status(status);
+    let reopening = reopened.then(|| TaskReopening {
+        book_root: book.root.clone(),
+        note_id: note.id.clone(),
+        before,
+        after: TaskStatusFields::of(&note.metadata),
+    });
+    Ok(WorkflowStatusChange {
+        note: NoteDto::from_note(&note),
+        reopening,
+    })
+}
+
+/// Put the task back as it was before `reopening`, if nothing has moved its status fields since.
+pub fn undo_task_reopening(book: &Book, reopening: &TaskReopening) -> CoreResult<NoteDto> {
+    if book.root != reopening.book_root {
+        return Err(CoreError::Conflict(
+            "the reopened task is in another book, so it was left as it is".to_string(),
         ));
     }
-    let mut note = book.store.read_note(&NoteId::parse(&request.note_id)?)?;
-    refuse_unless_still_just_reopened(&note.metadata, &note.title, &request)?;
-
-    let metadata = &mut note.metadata;
-    metadata.status = Some(request.previous_status);
-    metadata.dates.completed = request.previous_completed.map(absolute_flex_date);
-    // Only a start date the reopening stamped is taken back; an unchanged one keeps any relative
-    // part the absolute date alone would lose.
-    let current_started = metadata.dates.started.as_ref().and_then(|date| date.date);
-    if current_started != request.previous_started {
-        metadata.dates.started = request.previous_started.map(absolute_flex_date);
+    let mut note = book.store.read_note(&reopening.note_id)?;
+    if TaskStatusFields::of(&note.metadata) != reopening.after {
+        return Err(CoreError::Conflict(format!(
+            "'{}' changed after it was reopened, so it was left as it is",
+            note.title
+        )));
     }
-    metadata.task_history.pop();
-    restore_latest_handoff_reopened_flag(metadata);
-    metadata.dates.updated = Utc::now();
+    reopening.before.clone().restore_into(&mut note.metadata);
+    note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;
     Ok(NoteDto::from_note(&note))
 }
 
-fn refuse_unless_still_just_reopened(
-    metadata: &Metadata,
-    title: &str,
-    request: &UndoTaskReopeningRequest,
-) -> CoreResult<()> {
-    let last_event_is_reopening = metadata
-        .task_history
-        .last()
-        .is_some_and(|event| event.event == TaskHistoryEventKind::Reopened);
-    if metadata.status == request.reopened_status
-        && metadata.dates.completed.is_none()
-        && last_event_is_reopening
-    {
-        return Ok(());
-    }
-    Err(CoreError::Conflict(format!(
-        "'{title}' changed after it was reopened, so the reopening was not undone"
-    )))
+/// The reopenings still undoable, by token, newest last. Held by the app for the session only.
+#[derive(Debug, Default)]
+pub struct TaskReopeningUndos {
+    entries: VecDeque<(String, TaskReopening)>,
 }
 
-/// Reopening marks the latest handoff as reopened after (its counts became history). With the
-/// Reopened event dropped, the mark stays only if another reopening still follows that handoff.
-/// A handoff the history does not record (made before events were kept) keeps its mark: whether
-/// an earlier reopening set it is unknown, and the mark is the cautious reading.
-fn restore_latest_handoff_reopened_flag(metadata: &mut Metadata) {
-    let history = &metadata.task_history;
-    let Some(latest_handoff) = metadata.handoff.handed_off_to.last_mut() else {
-        return;
-    };
-    if let Some(handoff_event_index) = history
-        .iter()
-        .rposition(|event| is_handoff_to(event, &latest_handoff.follow_up_id))
-    {
-        latest_handoff.reopened = history[handoff_event_index + 1..]
-            .iter()
-            .any(|event| event.event == TaskHistoryEventKind::Reopened);
+impl TaskReopeningUndos {
+    /// Keep `reopening` and return the token its Undo sends back.
+    pub fn remember(&mut self, reopening: TaskReopening) -> String {
+        let token = ulid::Ulid::new().to_string();
+        self.entries.push_back((token.clone(), reopening));
+        while self.entries.len() > TASK_REOPENING_UNDOS_KEPT {
+            self.entries.pop_front();
+        }
+        token
     }
-}
 
-fn is_handoff_to(event: &TaskHistoryEvent, follow_up_id: &NoteId) -> bool {
-    event.event == TaskHistoryEventKind::HandedOff
-        && event
-            .follow_up_id
-            .as_ref()
-            .is_some_and(|id| id.same_identity(follow_up_id))
+    /// The reopening behind `token` for `note_id`, removed: one Undo per reopening. `Conflict`
+    /// when it is unknown (forgotten, already used, or from before a restart).
+    pub fn take(&mut self, token: &str, note_id: &str) -> CoreResult<TaskReopening> {
+        let position = self.entries.iter().position(|(kept_token, reopening)| {
+            kept_token == token && reopening.note_id.as_str() == note_id
+        });
+        position
+            .and_then(|position| self.entries.remove(position))
+            .map(|(_, reopening)| reopening)
+            .ok_or_else(|| {
+                CoreError::Conflict(
+                    "this reopening can no longer be undone, so the task was left as it is"
+                        .to_string(),
+                )
+            })
+    }
 }
 
 #[cfg(test)]
