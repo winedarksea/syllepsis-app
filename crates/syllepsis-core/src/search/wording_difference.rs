@@ -22,6 +22,11 @@ const ANCHOR_WORDS: usize = 3;
 /// Below this share of aligned words the texts are too far apart for a word difference to mean
 /// anything (a near-duplicate by topic, say).
 const MINIMUM_ALIGNED_WORD_SHARE: f32 = 0.4;
+/// Words of the longer text scanned for the shorter one standing whole inside it. The scan
+/// compares up to [`MAX_ALIGNED_OWN_WORDS`] words at each position, so the two bounds cap it at
+/// about twelve million word comparisons; past either, the texts are compared by their aligned
+/// start, as a long note already is.
+const MAX_CONTAINMENT_SCAN_WORDS: usize = 20_000;
 /// Differences reported; past this the two texts are simply different.
 const MAX_REPORTED_DIFFERENCES: usize = 40;
 
@@ -139,7 +144,9 @@ fn compare_words(
         if own.len() == other.len() && same(own, other) {
             return without_differences(WordingRelation::SameText);
         }
-        if other.windows(own.len()).any(|stretch| same(own, stretch)) {
+        let containment_is_bounded =
+            own.len() <= MAX_ALIGNED_OWN_WORDS && other.len() <= MAX_CONTAINMENT_SCAN_WORDS;
+        if containment_is_bounded && other.windows(own.len()).any(|stretch| same(own, stretch)) {
             return without_differences(WordingRelation::ContainedText);
         }
     }

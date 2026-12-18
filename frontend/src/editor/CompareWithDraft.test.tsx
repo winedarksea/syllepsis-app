@@ -89,6 +89,11 @@ describe('the Compare with draft dialog', () => {
     renderDialog();
     expect(await screen.findByText(PASSAGE_CHANGED_NOTICE)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Found passage' }).querySelector('pre')?.textContent).toBe('mounting angle at 30');
+    // Only the found words are known, so they may be inserted (said again in the preview) but
+    // never put in place of the writer's text.
+    expect((screen.getByRole('button', { name: 'Replace selection with passage…' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert passage at cursor…' }));
+    expect(within(screen.getByRole('region', { name: 'Your draft after the change' })).getByText(PASSAGE_CHANGED_NOTICE)).toBeTruthy();
   });
 
   it('says when only the first words could be compared', async () => {

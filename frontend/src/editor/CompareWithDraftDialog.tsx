@@ -22,6 +22,8 @@ import '../views/duplicates/DuplicateReview.css';
 import './CompareWithDraft.css';
 
 export const PASSAGE_CHANGED_NOTICE = 'This passage changed after the search, so only the words the search found are shown.';
+/** Why Replace is off for such a passage: the quote or excerpt is a fragment, not the passage. */
+export const REPLACE_NEEDS_WHOLE_PASSAGE = 'The passage changed after the search, so only its found words can be inserted.';
 export const PIN_LOCKED_PASSAGE_NOTICE = 'This note is PIN-locked. Unlock it to compare its text.';
 
 type CompareLoad =
@@ -54,10 +56,16 @@ function useCompareLoad(hit: SearchHit, passage: SearchHitPassage, draftText: st
   return load;
 }
 
-function ChangePreview({ snapshot, request }: { snapshot: DraftSnapshot; request: DraftChangeRequest }) {
+function ChangePreview({ snapshot, request, passageChanged }: {
+  snapshot: DraftSnapshot;
+  request: DraftChangeRequest;
+  /** What goes in is the search's quote or excerpt, not the whole passage. */
+  passageChanged: boolean;
+}) {
   const preview = draftChangePreview(snapshot, request);
   return (
     <section className="dr-side" aria-label="Your draft after the change">
+      {passageChanged && <p className="compare-draft-notice" role="status">{PASSAGE_CHANGED_NOTICE}</p>}
       <p className="compare-draft-notice">
         {request.kind === 'insert'
           ? 'Inserted at the caret, as its own paragraphs, with a link back to the source.'
@@ -111,7 +119,11 @@ export function CompareWithDraftDialog({ hit, passage, snapshot, onApply, onClos
       </> : <>
         <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
         {snapshot.selectedText && (
-          <button type="button" className="btn" disabled={!loaded} onClick={() => previewChange('replace')}>
+          <button
+            type="button" className="btn" disabled={!loaded || !loaded.found.isWholePassage}
+            title={loaded && !loaded.found.isWholePassage ? REPLACE_NEEDS_WHOLE_PASSAGE : undefined}
+            onClick={() => previewChange('replace')}
+          >
             Replace selection with passage…
           </button>
         )}
@@ -123,7 +135,7 @@ export function CompareWithDraftDialog({ hit, passage, snapshot, onApply, onClos
       {load.status === 'loading' && <p className="dr-state" role="status">Loading…</p>}
       {load.status === 'locked' && <p className="dr-body dr-body-empty">{PIN_LOCKED_PASSAGE_NOTICE}</p>}
       {load.status === 'failed' && <DescribedErrorMessage error={load.error} prefix="Could not load the passage: " />}
-      {loaded && preview && <ChangePreview snapshot={snapshot} request={preview} />}
+      {loaded && preview && <ChangePreview snapshot={snapshot} request={preview} passageChanged={!loaded.found.isWholePassage} />}
       {loaded && !preview && <>
         {wording && wordingRelationIsWorthStating(wording) && (
           <p className="dr-relation">

@@ -143,3 +143,25 @@ fn text_comparison_of_empty_text_has_nothing_to_mark() {
     assert!(compared.comparison.differences.is_empty());
     assert_eq!(compared.compared_first_words_only, None);
 }
+
+#[test]
+fn containment_is_not_scanned_past_its_bounds() {
+    // Repeated words are the scan's worst case: every position matches all but the last word.
+    let repeated = |count: usize| "pump ".repeat(count);
+    let short = format!("{}valve", repeated(super::MAX_ALIGNED_OWN_WORDS - 1));
+    let within_bound = format!("{}{short}", repeated(1_000));
+    assert_eq!(
+        compare_wording(&short, &within_bound).relation,
+        WordingRelation::ContainedText
+    );
+
+    let past_bound = format!("{}{short}", repeated(super::MAX_CONTAINMENT_SCAN_WORDS));
+    let started = std::time::Instant::now();
+    let comparison = compare_text_wording(&short, &past_bound);
+    assert_ne!(
+        comparison.comparison.relation,
+        WordingRelation::ContainedText
+    );
+    // Generous for a debug build; the unbounded scan took 600 × 20,600 word comparisons.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

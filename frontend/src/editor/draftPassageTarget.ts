@@ -15,7 +15,7 @@
 // what was previewed: a draft edited under it since is refused, never patched by a guess. The
 // change reaches disk through the editor's normal autosave.
 
-import { markdownSectionAround } from './draftSection';
+import { markdownBlockEnd, markdownSectionAround } from './draftSection';
 
 /** Where the compared draft text sits in `sectionText` (UTF-16 indexes); a caret when equal. */
 export interface DraftSpan {
@@ -54,12 +54,6 @@ export function comparedDraftText(snapshot: DraftSnapshot): string {
 
 const BLOCK_BREAK = '\n\n';
 
-/** The end of the markdown block holding `index`: the next blank line, or the end of `text`. */
-export function markdownBlockEnd(text: string, index: number): number {
-  const blankLine = text.indexOf(BLOCK_BREAK, index);
-  return blankLine < 0 ? text.length : blankLine;
-}
-
 /** `text` with the blank lines it needs to stand as its own blocks between `before` and `after`. */
 export function asOwnBlocks(before: string, text: string, after: string): string {
   const leading = before === '' || before.endsWith(BLOCK_BREAK) ? '' : before.endsWith('\n') ? '\n' : BLOCK_BREAK;
@@ -68,9 +62,11 @@ export function asOwnBlocks(before: string, text: string, after: string): string
 }
 
 /** Types `text` over the textarea's `[start, end)` through the browser's editing command, so the
- * change handler (dirty marking, locked drafts) and the native undo stack see one ordinary edit. */
+ * change handler (dirty marking, locked drafts) and the native undo stack see one ordinary edit.
+ * The command types wherever focus is, so it is refused unless the textarea took focus. */
 function typeOver(textarea: HTMLTextAreaElement, start: number, end: number, text: string): boolean {
   textarea.focus();
+  if (document.activeElement !== textarea) return false;
   textarea.setSelectionRange(start, end);
   return document.execCommand('insertText', false, text);
 }
