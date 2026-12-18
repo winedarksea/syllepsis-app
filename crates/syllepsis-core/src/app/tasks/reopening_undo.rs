@@ -124,17 +124,30 @@ pub fn set_note_workflow_status_reporting_reopening(
     })
 }
 
+/// Starts the `Conflict` message of an Undo that cannot run at all: its reopening is unknown
+/// (already used, forgotten, from before a restart) or in another book. The client matches it.
+pub const REOPENING_UNDO_UNAVAILABLE_MARKER: &str = "reopening undo unavailable:";
+/// Starts the `Conflict` message of an Undo refused because the task changed after the
+/// reopening. The client matches it.
+pub const REOPENED_TASK_CHANGED_MARKER: &str = "reopened task changed:";
+
+fn undo_unavailable() -> CoreError {
+    CoreError::Conflict(format!(
+        "{REOPENING_UNDO_UNAVAILABLE_MARKER} this reopening can no longer be undone, so the task \
+         was left as it is"
+    ))
+}
+
 /// Put the task back as it was before `reopening`, if nothing has moved its status fields since.
 pub fn undo_task_reopening(book: &Book, reopening: &TaskReopening) -> CoreResult<NoteDto> {
     if book.root != reopening.book_root {
-        return Err(CoreError::Conflict(
-            "the reopened task is in another book, so it was left as it is".to_string(),
-        ));
+        return Err(undo_unavailable());
     }
     let mut note = book.store.read_note(&reopening.note_id)?;
     if TaskStatusFields::of(&note.metadata) != reopening.after {
         return Err(CoreError::Conflict(format!(
-            "'{}' changed after it was reopened, so it was left as it is",
+            "{REOPENED_TASK_CHANGED_MARKER} '{}' changed after it was reopened, so it was left as \
+             it is",
             note.title
         )));
     }
@@ -142,6 +155,26 @@ pub fn undo_task_reopening(book: &Book, reopening: &TaskReopening) -> CoreResult
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;
     Ok(NoteDto::from_note(&note))
+}
+
+/// [`undo_task_reopening`] for the reopening `undos` keeps under `token` (for `note_id`). The
+/// token is used up only by a restore or a refusal, which no retry could change; after any other
+/// error (a failed read or save) it stays, so the toast's Undo can be pressed again.
+pub fn undo_remembered_task_reopening(
+    book: &Book,
+    undos: &mut TaskReopeningUndos,
+    token: &str,
+    note_id: &str,
+) -> CoreResult<NoteDto> {
+    let reopening = undos
+        .find(token, note_id)
+        .ok_or_else(undo_unavailable)?
+        .clone();
+    let outcome = undo_task_reopening(book, &reopening);
+    if matches!(outcome, Ok(_) | Err(CoreError::Conflict(_))) {
+        undos.forget(token);
+    }
+    outcome
 }
 
 /// The reopenings still undoable, by token, newest last. Held by the app for the session only.
@@ -161,21 +194,18 @@ impl TaskReopeningUndos {
         token
     }
 
-    /// The reopening behind `token` for `note_id`, removed: one Undo per reopening. `Conflict`
-    /// when it is unknown (forgotten, already used, or from before a restart).
-    pub fn take(&mut self, token: &str, note_id: &str) -> CoreResult<TaskReopening> {
-        let position = self.entries.iter().position(|(kept_token, reopening)| {
-            kept_token == token && reopening.note_id.as_str() == note_id
-        });
-        position
-            .and_then(|position| self.entries.remove(position))
-            .map(|(_, reopening)| reopening)
-            .ok_or_else(|| {
-                CoreError::Conflict(
-                    "this reopening can no longer be undone, so the task was left as it is"
-                        .to_string(),
-                )
+    /// The reopening behind `token`, if it is still kept and is for `note_id`.
+    fn find(&self, token: &str, note_id: &str) -> Option<&TaskReopening> {
+        self.entries
+            .iter()
+            .find(|(kept_token, reopening)| {
+                kept_token == token && reopening.note_id.as_str() == note_id
             })
+            .map(|(_, reopening)| reopening)
+    }
+
+    fn forget(&mut self, token: &str) {
+        self.entries.retain(|(kept_token, _)| kept_token != token);
     }
 }
 

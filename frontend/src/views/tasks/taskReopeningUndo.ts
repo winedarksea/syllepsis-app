@@ -10,8 +10,22 @@ import { describeError } from '../../lib/describeError';
 import { showToast } from '../../lib/toastStore';
 import type { NoteDto, WorkflowStatusChangeOutcome } from '../../types';
 
-/** Core's `CoreError::Conflict` reaches the webview as "conflict: ...". */
-const CONFLICT_ERROR_PATTERN = /\bconflict:/i;
+/** Mirror core `tasks::reopening_undo::REOPENING_UNDO_UNAVAILABLE_MARKER` and
+ * `REOPENED_TASK_CHANGED_MARKER`, which start its two refusals (after "conflict: "). */
+const REOPENING_UNDO_UNAVAILABLE_MARKER = 'reopening undo unavailable:';
+const REOPENED_TASK_CHANGED_MARKER = 'reopened task changed:';
+
+/** Core refused the Undo for good: the toast says why, and offers nothing more. Null for any
+ * other failure (a read or save error), after which core keeps the Undo for another try. */
+function undoRefusalMessage(title: string, errorText: string): string | null {
+  if (errorText.includes(REOPENING_UNDO_UNAVAILABLE_MARKER)) {
+    return `This reopening can no longer be undone. “${title}” was left as it is.`;
+  }
+  if (errorText.includes(REOPENED_TASK_CHANGED_MARKER)) {
+    return `“${title}” changed after it was reopened, so it was left as it is.`;
+  }
+  return null;
+}
 
 /** Shows "Reopened “title”" with Undo when core reports that `outcome` reopened a finished task;
  * `onUndone` gets the restored note. Any other change shows nothing. */
@@ -29,14 +43,15 @@ export function offerUndoIfReopened(
       onUndone(await api.undoTaskReopening(noteId, token));
     } catch (error) {
       const { summary, detail } = describeError(error);
-      const changedSince = CONFLICT_ERROR_PATTERN.test(detail ?? summary);
-      showToast({
-        kind: 'error',
-        message: changedSince
-          ? `“${title}” changed after it was reopened, so it was left as it is.`
-          : `Could not undo reopening “${title}”: ${summary}`,
-        detail: detail ?? (changedSince ? summary : undefined),
-      });
+      const refusal = undoRefusalMessage(title, detail ?? summary);
+      showToast(refusal
+        ? { kind: 'error', message: refusal, detail: detail ?? summary }
+        : {
+          kind: 'error',
+          message: `Could not undo reopening “${title}”: ${summary}`,
+          detail,
+          action: { label: 'Try again', accessibleLabel: `Try again to undo reopening “${title}”`, onAction: () => { void undo(); } },
+        });
     }
   };
   showToast({

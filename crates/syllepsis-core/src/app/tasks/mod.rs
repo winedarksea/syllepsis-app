@@ -27,8 +27,9 @@ pub use follow_up::{
 };
 pub use history::{build_task_history, known_task_events, TaskHistoryDay, TaskHistoryEntry};
 pub use reopening_undo::{
-    set_note_workflow_status_reporting_reopening, undo_task_reopening, TaskReopening,
-    TaskReopeningUndos, WorkflowStatusChange, WorkflowStatusChangeOutcome,
+    set_note_workflow_status_reporting_reopening, undo_remembered_task_reopening,
+    undo_task_reopening, TaskReopening, TaskReopeningUndos, WorkflowStatusChange,
+    WorkflowStatusChangeOutcome, REOPENED_TASK_CHANGED_MARKER, REOPENING_UNDO_UNAVAILABLE_MARKER,
 };
 pub use status_dates::{
     apply_workflow_status_change, is_finished_task_status, parse_client_local_date,
@@ -78,12 +79,11 @@ pub fn task_list_in_scope(
 ) -> CoreResult<Vec<TaskEntry>> {
     let today = parse_client_local_date(today_date)?;
     let todo_archive_days = book.config.cleanup.todo_archive_days;
-    let mut tasks: Vec<TaskEntry> = visible_notes(book, DEFAULT_VIEW_VISIBILITIES, |note| {
-        scope.includes(note)
-    })?
-        .iter()
-        .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
-        .collect();
+    let mut tasks: Vec<TaskEntry> =
+        visible_notes(book, DEFAULT_VIEW_VISIBILITIES, |note| scope.includes(note))?
+            .iter()
+            .map(|note| TaskEntry::from_note(note, today, todo_archive_days))
+            .collect();
     tasks.sort_by_key(|task| Reverse(task.updated));
     Ok(tasks)
 }

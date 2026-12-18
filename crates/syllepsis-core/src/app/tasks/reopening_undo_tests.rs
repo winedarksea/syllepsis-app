@@ -195,22 +195,80 @@ fn undo_restores_the_latest_handoff_exactly_as_it_was() {
     assert_eq!(stored(&book, &id).metadata.handoff, handoff_before);
 }
 
+fn conflict_message(outcome: CoreResult<NoteDto>) -> String {
+    match outcome {
+        Err(CoreError::Conflict(message)) => message,
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+}
+
 #[test]
 fn the_undo_list_gives_each_reopening_once_and_only_for_its_note() {
     let (_dir, book) = book();
     let id = finished_task(&book, NoteStatus::Done);
     let mut undos = TaskReopeningUndos::default();
     let token = undos.remember(reopen(&book, &id, NoteStatus::Open));
+    let other_note = "note-other-01J0000000000000000000000";
 
-    assert!(matches!(
-        undos.take(&token, "note-other-01J0000000000000000000000"),
-        Err(CoreError::Conflict(_))
-    ));
-    assert!(undos.take(&token, &id).is_ok());
-    assert!(matches!(
-        undos.take(&token, &id),
-        Err(CoreError::Conflict(_))
-    ));
+    let wrong_note = undo_remembered_task_reopening(&book, &mut undos, &token, other_note);
+    assert!(conflict_message(wrong_note).starts_with(REOPENING_UNDO_UNAVAILABLE_MARKER));
+    assert!(undo_remembered_task_reopening(&book, &mut undos, &token, &id).is_ok());
+    let used = undo_remembered_task_reopening(&book, &mut undos, &token, &id);
+    assert!(conflict_message(used).starts_with(REOPENING_UNDO_UNAVAILABLE_MARKER));
+}
+
+#[test]
+fn a_refusal_for_a_changed_task_is_told_apart_and_uses_the_token_up() {
+    let (_dir, book) = book();
+    let id = finished_task(&book, NoteStatus::Done);
+    let mut undos = TaskReopeningUndos::default();
+    let token = undos.remember(reopen(&book, &id, NoteStatus::Open));
+    set_note_workflow_status(&book, &id, Some(NoteStatus::Deferred), REOPENED_ON).unwrap();
+
+    let changed = undo_remembered_task_reopening(&book, &mut undos, &token, &id);
+    assert!(conflict_message(changed).starts_with(REOPENED_TASK_CHANGED_MARKER));
+    let again = undo_remembered_task_reopening(&book, &mut undos, &token, &id);
+    assert!(conflict_message(again).starts_with(REOPENING_UNDO_UNAVAILABLE_MARKER));
+}
+
+#[test]
+fn an_undo_from_another_book_is_unavailable() {
+    let (_dir, book) = book();
+    let (_other_dir, other_book) = self::book();
+    let id = finished_task(&book, NoteStatus::Done);
+    let reopening = reopen(&book, &id, NoteStatus::Open);
+    let refused = undo_task_reopening(&other_book, &reopening);
+    assert!(conflict_message(refused).starts_with(REOPENING_UNDO_UNAVAILABLE_MARKER));
+}
+
+/// A failed save is no answer to the Undo: its token stays for another press.
+#[cfg(unix)]
+#[test]
+fn a_failed_save_keeps_the_token_for_another_try() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, book) = book();
+    let id = finished_task(&book, NoteStatus::Done);
+    let mut undos = TaskReopeningUndos::default();
+    let token = undos.remember(reopen(&book, &id, NoteStatus::Open));
+    let note_folder = book
+        .root
+        .join(layout::note_filename(&NoteId::parse(&id).unwrap()))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let writable = std::fs::metadata(&note_folder).unwrap().permissions();
+    std::fs::set_permissions(&note_folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let failed = undo_remembered_task_reopening(&book, &mut undos, &token, &id);
+
+    std::fs::set_permissions(&note_folder, writable).unwrap();
+    assert!(
+        matches!(failed, Err(ref error) if !matches!(error, CoreError::Conflict(_))),
+        "{failed:?}"
+    );
+    assert_eq!(stored(&book, &id).metadata.status, Some(NoteStatus::Open));
+    undo_remembered_task_reopening(&book, &mut undos, &token, &id).unwrap();
+    assert_eq!(completed_on(&book, &id), Some(date(7, 1)));
 }
 
 #[test]
@@ -223,5 +281,6 @@ fn the_undo_list_forgets_the_oldest_beyond_its_capacity() {
     for _ in 0..TASK_REOPENING_UNDOS_KEPT {
         undos.remember(reopening.clone());
     }
-    assert!(undos.take(&oldest, &id).is_err());
+    let forgotten = undo_remembered_task_reopening(&book, &mut undos, &oldest, &id);
+    assert!(conflict_message(forgotten).starts_with(REOPENING_UNDO_UNAVAILABLE_MARKER));
 }

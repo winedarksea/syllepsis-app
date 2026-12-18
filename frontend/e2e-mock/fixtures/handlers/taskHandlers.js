@@ -150,10 +150,10 @@ function setWorkflowStatusReportingReopening(state, reopeningUndos, { id, status
 function undoTaskReopening(state, reopeningUndos, { noteId, token }) {
   const reopening = reopeningUndos.byToken.get(token);
   reopeningUndos.byToken.delete(token);
-  if (reopening?.noteId !== noteId) throw new Error('conflict: this reopening can no longer be undone, so the task was left as it is');
+  if (reopening?.noteId !== noteId) throw new Error('conflict: reopening undo unavailable: this reopening can no longer be undone, so the task was left as it is');
   const note = state.noteById(noteId);
   if (taskStatusFields(note.metadata) !== reopening.after) {
-    throw new Error(`conflict: '${note.title}' changed after it was reopened, so it was left as it is`);
+    throw new Error(`conflict: reopened task changed: '${note.title}' changed after it was reopened, so it was left as it is`);
   }
   const { status, task_history, handoff, dates: { completed, started } } = reopening.before;
   const dates = { ...note.metadata.dates, completed, started, updated: nowIso() };

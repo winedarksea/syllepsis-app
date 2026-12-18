@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
-import { useToastStore } from '../../lib/toastStore';
+import { useToastStore, type Toast } from '../../lib/toastStore';
 import type { NoteChecklist, NoteDto, NoteStatus, TaskEntry, WorkflowStatusChangeOutcome } from '../../types';
 import { TasksView } from './TasksView';
 import { taskEntry } from './taskTestFixtures';
@@ -62,6 +62,7 @@ beforeEach(() => {
   });
   vi.mocked(api.taskList).mockReset().mockResolvedValue(tasks);
   vi.mocked(api.setNoteWorkflowStatus).mockReset().mockImplementation(async (id, status) => ({ note: savedNote(id, status) }));
+  vi.mocked(api.undoTaskReopening).mockReset();
   createNoteAndOpenEditor.mockReset().mockResolvedValue({ id: 'new' });
 });
 
@@ -174,17 +175,39 @@ describe('TasksView', () => {
     expect(api.undoTaskReopening).toHaveBeenCalledWith('archived', 'token-2');
   });
 
-  it('an Undo refused because the task changed since says so and leaves the list alone', async () => {
+  it.each([
+    ["conflict: reopened task changed: 'Dropped idea' changed after it was reopened, so it was left as it is",
+      '“Dropped idea” changed after it was reopened, so it was left as it is.'],
+    ['conflict: reopening undo unavailable: this reopening can no longer be undone, so the task was left as it is',
+      'This reopening can no longer be undone. “Dropped idea” was left as it is.'],
+  ])('a refused Undo says why (%s) and leaves the list alone', async (refusal, shownMessage) => {
     vi.mocked(api.setNoteWorkflowStatus).mockResolvedValueOnce({ note: savedNote('dropped', 'open'), reopening_undo_token: 'token-3' });
-    vi.mocked(api.undoTaskReopening).mockRejectedValue("conflict: 'Dropped idea' changed after it was reopened, so it was left as it is");
+    vi.mocked(api.undoTaskReopening).mockRejectedValue(refusal);
     render(<TasksView />);
     await screen.findByText('Dropped idea');
     fireEvent.click(screen.getByRole('button', { name: /Change status of Dropped idea/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
     await waitFor(() => pressToastUndo('Reopened “Dropped idea”'));
-    await waitFor(() => expect(useToastStore.getState().queuedToasts.map((toast) => toast.message))
-      .toContain('“Dropped idea” changed after it was reopened, so it was left as it is.'));
+    await waitFor(() => expect(useToastStore.getState().queuedToasts.map((toast) => toast.message)).toContain(shownMessage));
     expect(api.taskList).toHaveBeenCalledTimes(2);
+  });
+
+  it('an Undo that failed to save offers to try again, which can then succeed', async () => {
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValueOnce({ note: savedNote('dropped', 'open'), reopening_undo_token: 'token-4' });
+    vi.mocked(api.undoTaskReopening).mockRejectedValueOnce('io error: disk full').mockResolvedValueOnce(savedNote('dropped', 'cancelled'));
+    render(<TasksView />);
+    await screen.findByText('Dropped idea');
+    fireEvent.click(screen.getByRole('button', { name: /Change status of Dropped idea/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Open' }));
+    await waitFor(() => pressToastUndo('Reopened “Dropped idea”'));
+    let retry: Toast | undefined;
+    await waitFor(() => {
+      retry = useToastStore.getState().queuedToasts.find((toast) => toast.message.startsWith('Could not undo reopening “Dropped idea”'));
+      expect(retry?.action?.label).toBe('Try again');
+    });
+    retry?.action?.onAction();
+    await waitFor(() => expect(api.undoTaskReopening).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.undoTaskReopening).mock.calls[1]).toEqual(['dropped', 'token-4']);
   });
 
   it('a status change that lands after a scope switch leaves the new scope\'s list alone', async () => {

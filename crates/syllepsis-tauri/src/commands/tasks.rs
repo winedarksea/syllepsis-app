@@ -66,13 +66,13 @@ pub fn undo_task_reopening(
     token: String,
 ) -> Result<syllepsis_core::app::NoteDto, String> {
     with_book!(state, book, {
-        let reopening = state
-            .task_reopening_undos
-            .lock()
-            .unwrap()
-            .take(&token, &note_id)
-            .map_err(|e| e.to_string())?;
-        let restored = tasks::undo_task_reopening(book, &reopening).map_err(|e| e.to_string())?;
+        let restored = tasks::undo_remembered_task_reopening(
+            book,
+            &mut state.task_reopening_undos.lock().unwrap(),
+            &token,
+            &note_id,
+        )
+        .map_err(|e| e.to_string())?;
         state.invalidate_derived_caches(CacheScope::for_note_ids([restored.id.as_str()]));
         crate::commands::llm::emit_note_updated(&app_handle, restored.id.clone());
         Ok(restored)
