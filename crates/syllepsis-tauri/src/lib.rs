@@ -322,6 +322,7 @@ pub fn run() {
             duplicate_review_queue,
             dismiss_duplicate_pair,
             compare_note_wording,
+            compare_text_wording,
             link_duplicate_pair,
             commands::open_questions::list_open_questions,
             commands::open_questions::create_open_question,

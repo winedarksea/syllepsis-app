@@ -30,7 +30,7 @@ import type {
   SearchApiOverview,
   ApiSearchHit,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
-  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome, UnfinishedFollowUp, WorkflowStatusChangeOutcome, WordingComparison,
+  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome, UnfinishedFollowUp, WorkflowStatusChangeOutcome, WordingComparison, TextWordingComparison,
   ImportBatchSummary,
   NoteChecklist, SavedChecklistItem, CreateOpenQuestionRequest, OpenQuestion,
 } from '../types';
@@ -257,6 +257,9 @@ export const api = {
   /** Where the words of two notes differ; null when either is PIN-locked. */
   compareNoteWording: (firstId: string, secondId: string) =>
     invoke<WordingComparison | null>('compare_note_wording', { firstId, secondId }),
+  /** Where the words of two texts the client holds differ (a found passage and the draft). */
+  compareTextWording: (ownText: string, otherText: string) =>
+    invoke<TextWordingComparison>('compare_text_wording', { ownText, otherText }),
   linkDuplicatePair: (fromId: string, toId: string) =>
     invoke<NoteDto>('link_duplicate_pair', { fromId, toId }),
   localAiStatus: () => invoke<LocalAiStatus>('local_ai_status'),

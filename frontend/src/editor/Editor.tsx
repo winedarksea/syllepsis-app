@@ -57,7 +57,7 @@ import {
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { useMergeFlow } from './useMergeFlow';
 import { useNoteStructureActions } from './useNoteStructureActions';
-import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
+import { hasLifecycleLock, isMergeableNote, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
 import { bodyAsStoredOnDisk } from './storedBody';
 import { useUneditedBodyExport } from './useUneditedBodyExport';
@@ -1569,7 +1569,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
               }}
               spellCheck={false}
             />
-            {!isTable && <SourceModeNoteLinkLookup noteId={noteId} textareaRef={rawTextareaRef} />}
+            {!isTable && <SourceModeNoteLinkLookup noteId={noteId} textareaRef={rawTextareaRef} canRewriteDraft={isMergeableNote(note)} />}
             <BodyStats count={charCount} visible={!compact} />
           </div>
         ) : !pluginsLoaded ? (
@@ -1586,7 +1586,11 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
               newLinkedNoteDisabledReason={newLinkedNoteDisabledReason(note)} extractSelection={extractSelectionItem}
             />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
-            <NoteLinkWritingPlugin noteId={noteId} onNewLinkedNote={startNewLinkedNote} />
+            <NoteLinkWritingPlugin
+              noteId={noteId} onNewLinkedNote={startNewLinkedNote} transformers={transformers}
+              // Same rule as merge and split (core body_rewrite_guards): no rewrite of a locked note.
+              canRewriteDraft={isMergeableNote(note)}
+            />
             <div className="editor-body-wrap">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}

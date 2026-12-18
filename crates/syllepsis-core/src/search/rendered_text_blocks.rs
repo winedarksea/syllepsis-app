@@ -6,6 +6,11 @@
 //! verbatim in the source: each block records its [`text_runs`](RenderedTextBlock::text_runs),
 //! stretches of text that are copied unchanged from one contiguous piece of the markdown. Inline
 //! markup, line breaks, backslash escapes, entities and removed `%%comments%%` all end a run.
+//!
+//! Each block also records [`shown_source`](RenderedTextBlock::shown_source), the source span
+//! from its first shown character to the end of its last, which
+//! [`VisibleMarkdown::note_offset`] maps back into the note (comments included): a search
+//! passage's `passage_range`.
 
 use std::ops::Range;
 
@@ -19,20 +24,54 @@ pub(crate) struct VisibleMarkdown {
     pub(crate) text: String,
     /// Ascending byte offsets in [`text`](Self::text) where a comment was removed.
     comment_cuts: Vec<usize>,
+    /// For each cut, the bytes removed at it and at every earlier cut: what to add back to map an
+    /// offset past that cut into the original markdown.
+    removed_bytes_through_cut: Vec<usize>,
+}
+
+/// Which side of a removed comment an offset sitting exactly at its cut maps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommentCutSide {
+    /// Before the comment: where shown text ending at the cut ends.
+    Before,
+    /// After the comment: where shown text starting at the cut starts.
+    After,
 }
 
 impl VisibleMarkdown {
     pub(crate) fn of(markdown: &str) -> Self {
         let mut text = String::with_capacity(markdown.len());
         let mut comment_cuts = Vec::new();
+        let mut removed_bytes_through_cut = Vec::new();
+        let mut removed_so_far = 0;
         let mut kept_from = 0;
         for removed in comment_byte_ranges(markdown) {
             text.push_str(&markdown[kept_from..removed.start]);
             comment_cuts.push(text.len());
+            removed_so_far += removed.len();
+            removed_bytes_through_cut.push(removed_so_far);
             kept_from = removed.end;
         }
         text.push_str(&markdown[kept_from..]);
-        Self { text, comment_cuts }
+        Self {
+            text,
+            comment_cuts,
+            removed_bytes_through_cut,
+        }
+    }
+
+    /// The offset in the original markdown (comments included) of `offset` in
+    /// [`text`](Self::text). Several comments can be cut at one offset; `side` picks before the
+    /// first or after the last of them.
+    pub(crate) fn note_offset(&self, offset: usize, side: CommentCutSide) -> usize {
+        let cuts_counted = match side {
+            CommentCutSide::Before => self.comment_cuts.partition_point(|&cut| cut < offset),
+            CommentCutSide::After => self.comment_cuts.partition_point(|&cut| cut <= offset),
+        };
+        let removed_before = cuts_counted.checked_sub(1).map_or(0, |last_counted| {
+            self.removed_bytes_through_cut[last_counted]
+        });
+        offset + removed_before
     }
 
     fn is_cut_at(&self, offset: usize) -> bool {
@@ -58,6 +97,10 @@ pub(crate) struct RenderedTextBlock {
     /// Byte ranges of [`text`](Self::text) that are shown verbatim and also occur verbatim,
     /// contiguously, in the markdown source.
     pub(crate) text_runs: Vec<Range<usize>>,
+    /// Source span (in the parsed, comment-free text) from the start of the block's first shown
+    /// text to the end of its last: block markers (`## `, `- `, a fence line) lie before it and
+    /// closing markup (`**`, `](url)`) may lie after it.
+    pub(crate) shown_source: Range<usize>,
 }
 
 /// A block whose events are still arriving.
@@ -65,9 +108,41 @@ struct OpenBlock {
     block: RenderedTextBlock,
     /// Start of the run being extended, and the source offset its last text ended at.
     open_run: Option<(usize, usize)>,
+    /// Source span of the shown text so far; `None` until the first text arrives.
+    shown_source: Option<Range<usize>>,
 }
 
 impl OpenBlock {
+    fn new(byte_start: usize, is_heading: bool) -> Self {
+        OpenBlock {
+            block: RenderedTextBlock {
+                byte_start,
+                is_heading,
+                text: String::new(),
+                text_runs: Vec::new(),
+                shown_source: byte_start..byte_start,
+            },
+            open_run: None,
+            shown_source: None,
+        }
+    }
+
+    /// Records that the text of `source` is shown (verbatim or not).
+    fn note_shown_source(&mut self, source: &Range<usize>) {
+        let shown = self.shown_source.get_or_insert(source.clone());
+        shown.end = shown.end.max(source.end);
+    }
+
+    /// `None` when the block shows no text.
+    fn finish(mut self) -> Option<RenderedTextBlock> {
+        self.close_run();
+        if self.block.text.trim().is_empty() {
+            return None;
+        }
+        self.block.shown_source = self.shown_source?;
+        Some(self.block)
+    }
+
     fn close_run(&mut self) {
         if let Some((start, _)) = self.open_run.take() {
             if start < self.block.text.len() {
@@ -109,13 +184,15 @@ impl OpenBlock {
     }
 }
 
-/// The leaf blocks of `visible` that show text, in document order. Tables and strikethrough
-/// are parsed as the reader renders them. Image alt text is not shown, so not included.
+/// The leaf blocks of `visible` that show text, in document order. Tables, strikethrough and task
+/// list markers are parsed as the reader renders them (a `[ ]` marker is a checkbox, not text).
+/// Image alt text is not shown, so not included.
 pub(crate) fn rendered_text_blocks(visible: &VisibleMarkdown) -> Vec<RenderedTextBlock> {
     let markdown = visible.text.as_str();
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
     let mut finished = Vec::new();
     // A stack because a loose list item holds paragraphs and a tight one holds text directly:
     // text always belongs to the innermost open block.
@@ -128,27 +205,20 @@ pub(crate) fn rendered_text_blocks(visible: &VisibleMarkdown) -> Vec<RenderedTex
                 if let Some(parent) = open_blocks.last_mut() {
                     parent.close_run();
                 }
-                open_blocks.push(OpenBlock {
-                    block: RenderedTextBlock {
-                        byte_start: range.start,
-                        is_heading: matches!(tag, Tag::Heading { .. }),
-                        text: String::new(),
-                        text_runs: Vec::new(),
-                    },
-                    open_run: None,
-                });
+                open_blocks.push(OpenBlock::new(
+                    range.start,
+                    matches!(tag, Tag::Heading { .. }),
+                ));
             }
             Event::End(tag_end) if is_text_block_end(&tag_end) => {
-                if let Some(mut open) = open_blocks.pop() {
-                    open.close_run();
-                    if !open.block.text.trim().is_empty() {
-                        finished.push(open.block);
-                    }
+                if let Some(block) = open_blocks.pop().and_then(OpenBlock::finish) {
+                    finished.push(block);
                 }
             }
             Event::Text(_) | Event::Code(_) if image_nesting > 0 => {}
             Event::Text(text) => {
                 if let Some(open) = open_blocks.last_mut() {
+                    open.note_shown_source(&with_escaping_backslash(markdown, &range));
                     if markdown.get(range.clone()) == Some(&*text) {
                         open.push_verbatim_text(visible, &range);
                     } else {
@@ -158,6 +228,7 @@ pub(crate) fn rendered_text_blocks(visible: &VisibleMarkdown) -> Vec<RenderedTex
             }
             Event::Code(code) => {
                 if let Some(open) = open_blocks.last_mut() {
+                    open.note_shown_source(&code_span_content(markdown, &range, &code));
                     open.close_run();
                     let start = open.block.text.len();
                     open.block.text.push_str(&code);
@@ -192,6 +263,41 @@ pub(crate) fn rendered_text_blocks(visible: &VisibleMarkdown) -> Vec<RenderedTex
     // Inner blocks finish before their parents; report them in reading order.
     finished.sort_by_key(|block| block.byte_start);
     finished
+}
+
+/// The parser reports a backslash escape (`\*`) as text at the escaped character only; the
+/// backslash belongs to what shows it, so a span starting there must not split the pair.
+fn with_escaping_backslash(markdown: &str, text_source: &Range<usize>) -> Range<usize> {
+    let escapes = text_source.start > 0
+        && markdown.as_bytes()[text_source.start - 1] == b'\\'
+        && markdown[text_source.clone()]
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_punctuation());
+    if escapes {
+        text_source.start - 1..text_source.end
+    } else {
+        text_source.clone()
+    }
+}
+
+/// The source of a code span's shown text, without its backtick fences (pulldown's range
+/// includes them), so a passage starting or ending on code starts or ends on a shown character.
+fn code_span_content(markdown: &str, span_source: &Range<usize>, code: &str) -> Range<usize> {
+    let source = &markdown[span_source.clone()];
+    let fence_length = source.len() - source.trim_start_matches('`').len();
+    let inner_start = span_source.start + fence_length;
+    let inner = inner_start
+        ..span_source
+            .end
+            .saturating_sub(fence_length)
+            .max(inner_start);
+    // Exact where the content is verbatim; a normalised one (a line break, a padding space) keeps
+    // the whole inside of the fences.
+    match markdown[inner.clone()].find(code) {
+        Some(offset) if !code.is_empty() => inner.start + offset..inner.start + offset + code.len(),
+        _ => inner,
+    }
 }
 
 fn is_text_block(tag: &Tag) -> bool {
@@ -289,6 +395,40 @@ mod tests {
         assert_eq!(visible.text, "The pump  failed at noon.");
         let blocks = rendered_text_blocks(&visible);
         assert_eq!(run_texts(&blocks[0]), vec!["The pump ", " failed at noon."]);
+    }
+
+    #[test]
+    fn note_offsets_add_back_removed_comments_on_the_chosen_side_of_a_cut() {
+        let markdown = "%%a%%The pump %%bb%%%%c%% failed.";
+        let visible = VisibleMarkdown::of(markdown);
+        assert_eq!(visible.text, "The pump  failed.");
+        assert_eq!(visible.note_offset(0, CommentCutSide::Before), 0);
+        assert_eq!(visible.note_offset(0, CommentCutSide::After), 5);
+        let cut = "The pump ".len();
+        assert_eq!(
+            &markdown[..visible.note_offset(cut, CommentCutSide::Before)],
+            "%%a%%The pump "
+        );
+        assert_eq!(
+            &markdown[visible.note_offset(cut, CommentCutSide::After)..],
+            " failed."
+        );
+        assert_eq!(
+            visible.note_offset(visible.text.len(), CommentCutSide::Before),
+            markdown.len()
+        );
+    }
+
+    #[test]
+    fn shown_source_spans_the_first_to_the_last_shown_text() {
+        let markdown = "## Title ##\n\n- [ ] task *done* `x`\n";
+        let blocks = blocks_of(markdown);
+        let shown: Vec<&str> = blocks
+            .iter()
+            .map(|block| &markdown[block.shown_source.clone()])
+            .collect();
+        assert_eq!(shown, vec!["Title", "task *done* `x"]);
+        assert_eq!(blocks[1].text, "task done x");
     }
 
     #[test]

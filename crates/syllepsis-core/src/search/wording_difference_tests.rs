@@ -98,3 +98,70 @@ fn signs_and_units_belong_to_a_value() {
     let comparison = compare_wording("gain set to -5 dB today", "gain set to 5 dB today");
     assert_eq!(texts(&comparison), [("-5", "5", true)]);
 }
+
+#[test]
+fn text_comparison_marks_a_changed_value_in_both_texts() {
+    let passage = "## Bracket\n\nThe bracket held at 10° after the retest.";
+    let draft = "The bracket held at 12° after the retest.";
+    let compared = compare_text_wording(passage, draft);
+    assert_eq!(compared.compared_first_words_only, None);
+    assert_eq!(
+        compared.comparison.relation,
+        WordingRelation::DifferentValues
+    );
+    let difference = compared.comparison.most_telling_difference().unwrap();
+    assert_eq!(slice(passage, difference.own_range), "10°");
+    assert_eq!(slice(draft, difference.other_range), "12°");
+}
+
+#[test]
+fn text_comparison_says_when_a_draft_inside_a_longer_passage_is_the_same_words() {
+    let compared = compare_text_wording(
+        "Before. The bracket held at 10°. After it.",
+        "the bracket held at 10°",
+    );
+    assert_eq!(compared.comparison.relation, WordingRelation::ContainedText);
+    assert!(compared.comparison.differences.is_empty());
+}
+
+#[test]
+fn text_comparison_reports_when_only_the_first_words_were_aligned() {
+    let long_text = "word ".repeat(MAX_ALIGNED_OWN_WORDS + 5);
+    let also_long = format!("{long_text} tail");
+    let compared = compare_text_wording(&long_text, &also_long);
+    assert_eq!(
+        compared.compared_first_words_only,
+        Some(MAX_ALIGNED_OWN_WORDS as u32)
+    );
+    let short = compare_text_wording("word word", &also_long);
+    assert_eq!(short.compared_first_words_only, None);
+}
+
+#[test]
+fn text_comparison_of_empty_text_has_nothing_to_mark() {
+    let compared = compare_text_wording("", "Some draft words.");
+    assert!(compared.comparison.differences.is_empty());
+    assert_eq!(compared.compared_first_words_only, None);
+}
+
+#[test]
+fn containment_is_not_scanned_past_its_bounds() {
+    // Repeated words are the scan's worst case: every position matches all but the last word.
+    let repeated = |count: usize| "pump ".repeat(count);
+    let short = format!("{}valve", repeated(super::MAX_ALIGNED_OWN_WORDS - 1));
+    let within_bound = format!("{}{short}", repeated(1_000));
+    assert_eq!(
+        compare_wording(&short, &within_bound).relation,
+        WordingRelation::ContainedText
+    );
+
+    let past_bound = format!("{}{short}", repeated(super::MAX_CONTAINMENT_SCAN_WORDS));
+    let started = std::time::Instant::now();
+    let comparison = compare_text_wording(&short, &past_bound);
+    assert_ne!(
+        comparison.comparison.relation,
+        WordingRelation::ContainedText
+    );
+    // Generous for a debug build; the unbounded scan took 600 × 20,600 word comparisons.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

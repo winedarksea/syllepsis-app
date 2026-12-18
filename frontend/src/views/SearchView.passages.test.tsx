@@ -27,7 +27,11 @@ const SEARCH_PLACEHOLDER = 'Search this book';
 const QUERY = 'mounting angle';
 const PASSAGES: SearchHitPassage[] = [
   { heading: 'Trial 14', heading_slug: 'trial-14', excerpt: 'Its mounting angle slipped.', quote: 'Its mounting angle slipped.', match_kind: 'literal' },
-  { heading: 'Trial 17', heading_slug: 'trial-17', excerpt: 'Checked the mounting angle again.', quote: 'Checked the mounting angle again.', match_kind: 'literal' },
+  {
+    heading: 'Trial 17', heading_slug: 'trial-17', excerpt: 'Checked the mounting angle again.',
+    quote: 'Checked the mounting angle again.', match_kind: 'literal',
+    passage_range: { byte_start: 55, byte_end: 88 }, passage_fingerprint: 0x5eed,
+  },
 ];
 const HITS = [searchHit('pilot', 'Pilot notes'), searchHit('journal', 'Journal', { passages: PASSAGES })];
 /** Past the deferred revalidation and its idle wait (jsdom has no requestIdleCallback). */
@@ -48,12 +52,15 @@ afterEach(() => {
 });
 
 describe('SearchView passages', () => {
-  it('opens the second passage in Read with its landing, and Back focuses that passage', async () => {
+  it('opens the second passage in Read with its landing and body range, and Back focuses that passage', async () => {
     const view = render(<SearchView />);
     fireEvent.change(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), { target: { value: QUERY } });
     fireEvent.click(await screen.findByRole('button', { name: 'Open here: Trial 17' }));
     expect(openEditor).toHaveBeenCalledWith('journal', 'read', {
-      passageLanding: { quote: PASSAGES[1].quote, heading: 'Trial 17', excerpt: PASSAGES[1].excerpt, findPattern: QUERY },
+      passageLanding: {
+        quote: PASSAGES[1].quote, heading: 'Trial 17', excerpt: PASSAGES[1].excerpt, findPattern: QUERY,
+        passageLocation: { range: { byte_start: 55, byte_end: 88 }, fingerprint: 0x5eed },
+      },
     });
     view.unmount();
 

@@ -23,6 +23,7 @@ import noteboxPlacement from './noteboxPlacement.mjs';
 import listRowSurfaces from './listRowSurfaces.mjs';
 import noteboxRows from './noteboxRows.mjs';
 import passageLinks from './passageLinks.mjs';
+import compareWithDraft from './compareWithDraft.mjs';
 import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
 import searchApiSettings from './searchApiSettings.mjs';
@@ -51,6 +52,7 @@ export const SCENARIOS = [
   worldsMap,
   graphPhoneLayout,
   passageLinks,
+  compareWithDraft,
   bookReading,
   noteboxRows,
   listRowSurfaces,

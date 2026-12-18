@@ -10,7 +10,7 @@ const MOCK_BEARER_TOKEN = 'e2e-mock-token';
 // server/mcp_catalogue.rs, in catalogue order (descriptions shortened; the order and names are
 // what the panel asserts on).
 const MCP_TOOL_CATALOGUE = [
-  ['search', 'Full hybrid search (exact + BM25 + vector fused with RRF). Each hit carries its matching passages (heading, excerpt, quote) and, for imported notes, the source document.'],
+  ['search', 'Full hybrid search (exact + BM25 + vector fused with RRF). Each hit carries its matching passages (heading, excerpt, quote, and passage_range: the UTF-8 byte range of the passage in the note body) and, for imported notes, the source document.'],
   ['get_note', 'Fetch a single note by its ID.'],
   ['recent_notes', 'Most recently updated visible notes.'],
   ['core_notes', 'Notes marked as Core priority.'],

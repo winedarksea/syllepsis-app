@@ -1,6 +1,8 @@
 // Owns one open note lookup while writing: the caret captured when it opened, the query and the
 // chosen note or passage (both kept across a peek), and the three ways out: insert a link at that
-// caret, peek and come back, or return to the caret untouched. Hosts open it through
+// caret, peek and come back, or return to the caret untouched. With a draft target it also offers
+// "Compare with draft" for a passage (CompareWithDraftDialog), applied at that caret after closing,
+// as a link is. Hosts open it through
 // `openQuickLookup`; the ⌘K binding lives with each host (Edit and Source mode capture the caret
 // differently).
 
@@ -10,6 +12,9 @@ import { noteTitleOrFirstLineLabel } from '../lib/noteLinkText';
 import { searchPassageLanding } from '../lib/searchPassageLanding';
 import { showToast } from '../lib/toastStore';
 import { usePassageLinkTarget } from '../lib/usePassageLinkTarget';
+import { applyDraftChange, type DraftChangeRequest } from './applyDraftChange';
+import { CompareWithDraftDialog } from './CompareWithDraftDialog';
+import type { DraftPassageTarget } from './draftPassageTarget';
 import type { NoteLinkInsertionTarget, NoteLinkToInsert } from './noteLinkInsertion';
 import { PeekInsertLinkButtons } from './PeekInsertLinkButtons';
 import { linkToHit, searchHitLabelParts } from './quickLookupLinks';
@@ -22,11 +27,14 @@ export const CARET_GONE_NOTICE = 'The place you were writing changed, so no link
 
 interface OpenLookup {
   insertionTarget: NoteLinkInsertionTarget | null;
+  /** Null when the draft may not be rewritten here (read-only, PIN- or lifecycle-locked). */
+  draftTarget: DraftPassageTarget | null;
 }
 
 export interface QuickLookupLauncher {
-  /** Opens the lookup; `insertionTarget` null offers lookup and peek without inserting. */
-  openQuickLookup: (insertionTarget: NoteLinkInsertionTarget | null) => void;
+  /** Opens the lookup; `insertionTarget` null offers lookup and peek without inserting, and
+   * `draftTarget` null leaves out "Compare with draft". */
+  openQuickLookup: (insertionTarget: NoteLinkInsertionTarget | null, draftTarget?: DraftPassageTarget | null) => void;
   /** The overlay or peek to render (null while closed). */
   quickLookupElement: ReactElement | null;
 }
@@ -36,6 +44,8 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [peekedOption, setPeekedOption] = useState<QuickLookupOption | null>(null);
+  // Over the peek or the list it was opened from, which it returns to when closed.
+  const [comparedOption, setComparedOption] = useState<QuickLookupOption | null>(null);
   const { results, searchByMeaning } = useQuickLookupResults(openLookup ? query : '', currentNoteId);
   const options = useMemo(() => (results.status === 'done' ? quickLookupOptions(results.hits) : []), [results]);
 
@@ -50,12 +60,15 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
   // Bumped whenever the writer moves on, so an insert still waiting for its check is dropped.
   const insertAttempt = useRef(0);
 
-  const openQuickLookup = useCallback((insertionTarget: NoteLinkInsertionTarget | null) => {
+  const openQuickLookup = useCallback((
+    insertionTarget: NoteLinkInsertionTarget | null, draftTarget: DraftPassageTarget | null = null,
+  ) => {
     insertAttempt.current += 1;
-    setOpenLookup({ insertionTarget });
+    setOpenLookup({ insertionTarget, draftTarget });
     setQuery('');
     setHighlightedIndex(0);
     setPeekedOption(null);
+    setComparedOption(null);
   }, []);
 
   // What to do at the caret once the lookup has closed: run after the dialog's unmount, whose
@@ -72,6 +85,7 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
     insertAttempt.current += 1;
     setOpenLookup(null);
     setPeekedOption(null);
+    setComparedOption(null);
     if (caretAction) setPendingCaretAction({ run: caretAction });
   };
 
@@ -104,9 +118,25 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
     insertLink(linkToHit(hit, confirmedTarget));
   };
 
+  const applyToDraft = (request: DraftChangeRequest) => {
+    const draftTarget = openLookup?.draftTarget;
+    if (draftTarget) closeThen(() => applyDraftChange(draftTarget, request));
+  };
+
   const canInsertLink = openLookup?.insertionTarget != null;
+  const draftSnapshot = openLookup?.draftTarget?.snapshot ?? null;
   let quickLookupElement: ReactElement | null = null;
-  if (openLookup && peekedOption) {
+  if (openLookup && comparedOption?.passage && draftSnapshot) {
+    quickLookupElement = (
+      <CompareWithDraftDialog
+        hit={comparedOption.hit}
+        passage={comparedOption.passage}
+        snapshot={draftSnapshot}
+        onApply={applyToDraft}
+        onClose={() => setComparedOption(null)}
+      />
+    );
+  } else if (openLookup && peekedOption) {
     const { hit, passage } = peekedOption;
     quickLookupElement = (
       <NotePeek
@@ -115,9 +145,12 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
         passageLanding={passage ? searchPassageLanding(query, passage) : null}
         tableMatchQuery={query}
         onClose={() => setPeekedOption(null)}
-        extraActions={(loadedNote) => canInsertLink && (
-          <PeekInsertLinkButtons option={peekedOption} loadedNote={loadedNote} onInsertLink={insertLink} />
-        )}
+        extraActions={(loadedNote) => <>
+          {draftSnapshot && passage && loadedNote && !loadedNote.pin_locked && (
+            <button type="button" className="btn" onClick={() => setComparedOption(peekedOption)}>Compare with draft…</button>
+          )}
+          {canInsertLink && <PeekInsertLinkButtons option={peekedOption} loadedNote={loadedNote} onInsertLink={insertLink} />}
+        </>}
       />
     );
   } else if (openLookup) {
@@ -143,6 +176,11 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
         }}
         onInsertLink={() => { void insertLinkToHighlightedOption(); }}
         canInsertLink={canInsertLink}
+        canCompareWithDraft={draftSnapshot !== null}
+        onCompareWithDraft={(option) => {
+          insertAttempt.current += 1;
+          setComparedOption(option);
+        }}
         onSearchByMeaning={() => {
           setHighlightedIndex(0);
           searchByMeaning();

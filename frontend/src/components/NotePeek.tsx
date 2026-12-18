@@ -1,15 +1,17 @@
 // Read-only look at a note without leaving the one in hand: a dialog on desktop, a bottom sheet on
 // phones. "Open" and "Edit" go to the note through the editor, which adds the current note to the
 // reading trail, so Back returns to it. Nothing here writes: the peek only reads the note.
-// Opened on a search passage it scrolls to and marks that passage, and "Open" lands there too. A
+// Opened on a search passage it scrolls to and marks that passage and its match, and "Open" lands
+// there too. A
 // table shows its header and first rows.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { describeError, type DescribedError } from '../lib/describeError';
 import type { RenderedFindText } from '../editor/renderedFindText';
 import { PASSAGE_NO_LONGER_IN_NOTE_MESSAGE } from '../editor/usePassageLanding';
-import { locatePassageFindTarget, type PassageFindTarget, type SearchPassageLanding } from '../lib/searchPassageLanding';
+import type { SearchPassageLanding } from '../lib/searchPassageLanding';
+import { arriveAtSearchPassage, type SearchPassageArrival } from '../lib/searchPassageRange';
 import { useStore } from '../lib/store';
 import { displayTitle, noteListTitle } from '../lib/utils';
 import type { NoteDto, NoteScreenMode } from '../types';
@@ -51,20 +53,26 @@ const NON_PROSE_BODY_NOTICE: Partial<Record<NoteDto['type'], string>> = {
 
 const PIN_LOCKED_NOTICE = 'This note is PIN-locked. Open it to unlock and read it.';
 
-/** The note's prose, scrolled to `passageLanding` with its match marked as Read-mode Find does. */
+/** The note's prose, scrolled to `passageLanding` with the passage and its match marked as Read
+ * mode does. The peek is read-only and short-lived, so the mark stays while it is open. */
 function PeekProse({ markdown, passageLanding }: { markdown: string; passageLanding: SearchPassageLanding | null }) {
-  const [landed, setLanded] = useState<{ findTarget: PassageFindTarget | null } | null>(null);
+  const [landed, setLanded] = useState<SearchPassageArrival | null>(null);
+  const landingStartedRef = useRef(false);
   const landOnPassage = useCallback((rendered: RenderedFindText) => {
     // Once: marking the match renders again, and the reader may have scrolled on since.
-    if (passageLanding) setLanded((current) => current ?? { findTarget: locatePassageFindTarget(rendered, passageLanding) });
+    if (!passageLanding || landingStartedRef.current) return;
+    landingStartedRef.current = true;
+    void arriveAtSearchPassage(rendered, passageLanding).then(setLanded);
   }, [passageLanding]);
+  const passageGone = landed !== null && !landed.findTarget && !landed.passageHighlight;
   return <>
-    {landed?.findTarget === null && <p className="note-peek-notice" role="status">{PASSAGE_NO_LONGER_IN_NOTE_MESSAGE}</p>}
+    {passageGone && <p className="note-peek-notice" role="status">{PASSAGE_NO_LONGER_IN_NOTE_MESSAGE}</p>}
     <MarkdownRenderer
       markdown={markdown}
       className="note-peek-body prose"
       findPattern={landed?.findTarget?.pattern}
       findMatchIndex={landed?.findTarget?.matchIndex}
+      passageHighlight={landed?.passageHighlight}
       onRenderedText={landOnPassage}
     />
   </>;

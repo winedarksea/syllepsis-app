@@ -573,7 +573,6 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 
 ## Design notes (no code yet)
 - **Connections sheet.** One phone sheet for a note's related notes, links and backlinks, replacing the Related strip and rail on phones.
-- **Exact passage locator.** Land on the exact matched passage (char range), not just the heading slug, so Read mode can highlight it.
 - **Android "Add source".** A source flow that works without WASM plugins (share-sheet text, or a native PDF text extractor).
 - **Separate row editor** for wide tables on phones: one row as a form.
 - **Optional gestures:** board swipe between columns, long-press to select in the Notebox.
@@ -583,10 +582,9 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 # OPEN AFTER THE 2026-12-15 FRONTEND REVIEW WAVE
 The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links and Peek, New in category, Notebox row hierarchy, comparison and open questions, text selection in Book View, task handoffs and checklist ticking, source line and annotations, collected reading list. Checked with unit tests and the mocked e2e only: not on the A03s, in WKWebView, or against a real book.
 
-**Built since:** Find an existing note from a category (p3): the category page's search button opens Search filtered to that category, query focused (2026-12-17; mocked e2e `search-in-category`, not on the A03s).
+**Built since:** Find an existing note from a category (p3): the category page's search button opens Search filtered to that category, query focused (2026-12-17; mocked e2e `search-in-category`, not on the A03s). Compare with draft (p2), 2026-12-18; see COMPARE WITH DRAFT below.
 
 **Review items not built:**
-- **Compare with draft** (p2): put a found passage beside the draft and preview adding or replacing text. Two whole notes can be compared; a passage and a draft cannot.
 - **Fiction references** (p5): from a scene, peek at a character's latest timeline entry, map location or voice examples.
 - **Book-and-note links across books**, and a route from a task to research in another book (p9, p10). Deferred since 2026-12-13.
 - **Permanent collections** (p9). The review asks to validate demand with the temporary list first.
@@ -629,3 +627,16 @@ The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links 
 - While too few notes are embedded, the Graph re-runs the whole analysis every 3 seconds and redraws, even when nothing changed (`GraphView.tsx`). It could poll the embedded count instead.
 - Graph similarity lines are now drawn on a canvas (`graph/GraphSimilarityCanvas.tsx`, branch `perf/graph-canvas-edges`), with pan input applied once per frame and nodes and cluster outlines memoized. Not yet measured on the A03s with the 1,570-note stress book (was 0.05–2 s a redraw as SVG); check pan and pinch smoothness, line colour in dark mode, and that lines stay on the notes in a letterboxed canvas.
 - After Back from a new linked note, the phone keyboard stays closed until you tap, though the caret is in place.
+
+# EXACT PASSAGE LANDING (2026-12-17, branch search/exact-passage-highlight)
+Built: opening a found passage (Search, Peek, quick lookup, collected list) marks the whole passage in Read and scrolls it to the middle, with Find's "n of m" on the match inside it. Core sends `SearchHitPassage.passage_range` (body bytes, first to last shown character; literal = the matching block, meaning = the stored passage less edge headings) and `passage_fingerprint` (FNV-1a of those bytes). The frontend checks the fingerprint, renders the body again with two private-use sentinels at the range ends, and maps them into Read's text (`lib/searchPassageRange.ts`). Any miss falls back to the quote-only landing. The mark lasts until Find closes or the note is edited.
+
+**Not verified:** on a device, in WKWebView or the Android WebView, or against a real book (unit tests and the mocked e2e only). The second render on landing has not been timed on the A03s.
+**Known misses (fall back to the quote):** a range end inside a `||cloze||` or an `@mention`; a body already holding U+E000/U+E001; any edit to or before the passage since the search; collected entries saved before this change.
+
+# COMPARE WITH DRAFT (2026-12-18, branch search/exact-passage-highlight)
+Built: "Compare with draft…" in the writing lookup (⌘K / Insert ▸ Link, for a passage row) and in its Peek. It is offered only with an editable draft that is not PIN- or lifecycle-locked (`isMergeableNote`), and only for a Peek of an unlocked note. The dialog shows the passage widened to whole lines (or the search's quote or excerpt, with a notice, when the note changed since) beside the draft side: the selection, else the heading section at the caret. Differing words are marked on both sides (core `compare_text_wording`, with a notice past `MAX_ALIGNED_OWN_WORDS`). Its two actions are each previewed first: "Insert passage at cursor" adds the passage and a `From [Note › Heading](link)` paragraph after the caret's block; "Replace selection with passage" puts the passage text in place of the selection (off when the passage changed since the search, since only its found words are known). In Source mode an insert goes after a whole fenced code block or list, never inside one. Each is one editor change, undone by one Ctrl/Cmd+Z or the toast's Undo, and refused if the captured text changed. Only autosave writes it.
+
+**Not verified:** on a device, in WKWebView or the Android WebView, or against a real book. Source mode's change and undo rely on `execCommand('insertText')` and are checked only with a jsdom stand-in (no e2e). Edit mode shows the draft as its shown text, not markdown, so marks or links inside the selection are compared as plain words. A replace whose selection spans blocks follows Lexical's paste rules (the first passage block joins the text before the selection).
+
+**Found while testing (pre-existing on main, not fixed):** typing about 170 characters at machine speed in Edit mode trips Lexical 0.45's cascading-update guard ("update listeners are endlessly enqueueing"), which drops the queued updates. The mocked e2e shows it on main with a draft opened from Search. Real typing has not been seen to trigger it, but a fast paste, IME or dictation path might. The likely suspects are the update listeners that run per keystroke (Edit-mode Find while open, autocomplete, the toolbar).

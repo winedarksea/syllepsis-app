@@ -22,6 +22,11 @@ const ANCHOR_WORDS: usize = 3;
 /// Below this share of aligned words the texts are too far apart for a word difference to mean
 /// anything (a near-duplicate by topic, say).
 const MINIMUM_ALIGNED_WORD_SHARE: f32 = 0.4;
+/// Words of the longer text scanned for the shorter one standing whole inside it. The scan
+/// compares up to [`MAX_ALIGNED_OWN_WORDS`] words at each position, so the two bounds cap it at
+/// about twelve million word comparisons; past either, the texts are compared by their aligned
+/// start, as a long note already is.
+const MAX_CONTAINMENT_SCAN_WORDS: usize = 20_000;
 /// Differences reported; past this the two texts are simply different.
 const MAX_REPORTED_DIFFERENCES: usize = 40;
 
@@ -84,6 +89,28 @@ impl WordingComparison {
     }
 }
 
+/// Two texts a writer is holding side by side (a found passage and the draft), compared like two
+/// notes, with what the alignment bound left out said rather than passed over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct TextWordingComparison {
+    pub comparison: WordingComparison,
+    /// Set when the shorter text has more words than are aligned: only its first this-many words
+    /// were compared, so nothing after them is marked even where it differs.
+    pub compared_first_words_only: Option<u32>,
+}
+
+/// [`compare_wording`] for two texts that are not stored notes (the caller holds both, so there
+/// is no lock to check here). The bound on aligned words is reported, not silent.
+pub fn compare_text_wording(own_text: &str, other_text: &str) -> TextWordingComparison {
+    let shorter_text_words = words_of(own_text).len().min(words_of(other_text).len());
+    TextWordingComparison {
+        comparison: compare_wording(own_text, other_text),
+        compared_first_words_only: (shorter_text_words > MAX_ALIGNED_OWN_WORDS)
+            .then(|| u32::try_from(MAX_ALIGNED_OWN_WORDS).unwrap_or(u32::MAX)),
+    }
+}
+
 struct Word {
     /// What is compared: lower case, without the punctuation and markup around it.
     key: String,
@@ -117,7 +144,9 @@ fn compare_words(
         if own.len() == other.len() && same(own, other) {
             return without_differences(WordingRelation::SameText);
         }
-        if other.windows(own.len()).any(|stretch| same(own, stretch)) {
+        let containment_is_bounded =
+            own.len() <= MAX_ALIGNED_OWN_WORDS && other.len() <= MAX_CONTAINMENT_SCAN_WORDS;
+        if containment_is_bounded && other.windows(own.len()).any(|stretch| same(own, stretch)) {
             return without_differences(WordingRelation::ContainedText);
         }
     }

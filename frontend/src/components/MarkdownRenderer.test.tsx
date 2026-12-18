@@ -79,3 +79,48 @@ describe('MarkdownRenderer find highlighting', () => {
     expect(onMatchCount).toHaveBeenLastCalledWith(2);
   });
 });
+
+describe('MarkdownRenderer search passage mark', () => {
+  const MARKDOWN = 'passage markdown';
+  const HTML = '<p>Lead.</p>\n<p>The <em>pump</em> failed.</p>\n<ul>\n<li>Two</li>\n<li>One</li>\n</ul>\n<p>Tail.</p>';
+  // The text nodes joined, the newlines between blocks included.
+  const RENDERED_TEXT = 'Lead.\nThe pump failed.\n\nTwo\nOne\n\nTail.';
+  const PASSAGE_START = RENDERED_TEXT.indexOf('The pump');
+  const PASSAGE_END = RENDERED_TEXT.indexOf('One') + 'One'.length;
+
+  beforeEach(() => {
+    cleanup();
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.renderNoteMarkdown.mockImplementation(async () => HTML);
+  });
+
+  it('marks the passage across inline markup and blocks, leaving the newlines between blocks bare', async () => {
+    const highlight = { markdown: MARKDOWN, start: PASSAGE_START, end: PASSAGE_END };
+    const { container } = render(<MarkdownRenderer markdown={MARKDOWN} passageHighlight={highlight} />);
+    await waitFor(() => expect(container.querySelectorAll('mark.note-passage-landing').length).toBeGreaterThan(0));
+    const marked = Array.from(container.querySelectorAll('mark.note-passage-landing')).map((mark) => mark.textContent);
+    expect(marked).toEqual(['The ', 'pump', ' failed.', 'Two', 'One']);
+    expect(container.querySelector('ul > mark')).toBeNull();
+    expect(container.textContent).toBe(RENDERED_TEXT);
+  });
+
+  it('nests find hits inside the mark and scrolls to the passage once, then to the active match', async () => {
+    const highlight = { markdown: MARKDOWN, start: PASSAGE_START, end: PASSAGE_END };
+    const view = render(<MarkdownRenderer markdown={MARKDOWN} passageHighlight={highlight} findPattern="o" findMatchIndex={0} />);
+    const container = () => view.container;
+    await waitFor(() => expect(container().querySelector('mark.note-passage-landing mark.note-find-hit')).not.toBeNull());
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts as Element[];
+    expect(scrolled.at(-1)?.classList.contains('note-passage-landing')).toBe(true);
+
+    view.rerender(<MarkdownRenderer markdown={MARKDOWN} passageHighlight={highlight} findPattern="o" findMatchIndex={1} />);
+    await waitFor(() => expect(scrolled.at(-1)?.classList.contains('active')).toBe(true));
+    expect(container().querySelector('mark.note-passage-landing')).not.toBeNull();
+  });
+
+  it('marks nothing for a passage located in other markdown', async () => {
+    const highlight = { markdown: 'older markdown', start: PASSAGE_START, end: PASSAGE_END };
+    const { container } = render(<MarkdownRenderer markdown={MARKDOWN} passageHighlight={highlight} />);
+    await waitFor(() => expect(container.querySelector('p')).not.toBeNull());
+    expect(container.querySelector('mark.note-passage-landing')).toBeNull();
+  });
+});

@@ -50,7 +50,8 @@ pub struct ApiSearchHit {
     pub object_type: String,
     pub categories: Vec<String>,
     pub updated: String,
-    /// Where in the note the query matched, best first (rendered text; see `SearchHitPassage`).
+    /// Where in the note the query matched, best first: rendered text plus a body byte range
+    /// (see `SearchHitPassage`), the same shape the app's own search returns.
     pub passages: Vec<SearchHitPassage>,
     /// Set for notes imported from an external document.
     pub source: Option<ApiSearchHitSource>,

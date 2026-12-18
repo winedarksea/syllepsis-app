@@ -255,6 +255,7 @@ export type { ReadingLevel as StyleReadingLevel } from './generated/ReadingLevel
 export type { ImportBatchReviewedCounts } from './generated/ImportBatchReviewedCounts';
 export type { PossibleRepeat } from './generated/PossibleRepeat';
 export type { WordingComparison } from './generated/WordingComparison';
+export type { TextWordingComparison } from './generated/TextWordingComparison';
 export type { WordingDifference } from './generated/WordingDifference';
 export type { WordingRelation } from './generated/WordingRelation';
 export type { ImportBatchSummary } from './generated/ImportBatchSummary';
