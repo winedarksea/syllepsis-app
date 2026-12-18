@@ -61,6 +61,11 @@ export function noteComparisonHandlers(state) {
     overlap_candidates: ({ id }) => overlapCandidates(state, id),
     compare_note_wording: ({ firstId, secondId }) => wordingComparison(state.noteById(firstId).body, state.noteById(secondId).body)
       ?? { relation: 'similar_wording', differences: [] },
+    // The scenarios' texts stay far under core's aligned-word bound.
+    compare_text_wording: ({ ownText, otherText }) => ({
+      comparison: wordingComparison(ownText, otherText) ?? { relation: 'similar_wording', differences: [] },
+      compared_first_words_only: null,
+    }),
     prepare_merge: (args) => prepareMerge(state, args),
   };
 }

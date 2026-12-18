@@ -45,7 +45,7 @@ export function findPatternForPassage(query: string, passage: SearchHitPassage):
 }
 
 /** Collected-notes entries persisted by older builds lack both fields. */
-function searchPassageLocation(passage: SearchHitPassage): SearchPassageLocation | null {
+export function searchPassageLocation(passage: SearchHitPassage): SearchPassageLocation | null {
   const range = passage.passage_range;
   const fingerprint = passage.passage_fingerprint;
   return range && fingerprint !== undefined && fingerprint !== null ? { range, fingerprint } : null;

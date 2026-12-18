@@ -5,6 +5,7 @@
 // - pasting exactly one copied note link (`[Title](syllepsis://note/…)`, Search's "Copy link")
 //   inserts it as a link, where pasted markdown would otherwise stay literal text.
 
+import type { Transformer } from '@lexical/markdown';
 import { useEffect } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
@@ -15,14 +16,19 @@ import {
   $insertNoteLinkAtSelection, lexicalLinkInsertionTarget, liveCaretLinkInsertionTarget, NEW_LINKED_NOTE_COMMAND,
   OPEN_NOTE_LOOKUP_COMMAND, parseSingleNoteLinkMarkdown, type NoteLinkInsertionTarget,
 } from './noteLinkInsertion';
+import { $captureLexicalDraftPassageTarget } from './lexicalDraftPassageTarget';
 import { useQuickLookupLauncher } from './QuickLookupLauncher';
 
 const PLAIN_TEXT_CLIPBOARD_TYPE = 'text/plain';
 const HTML_CLIPBOARD_TYPE = 'text/html';
 
-export function NoteLinkWritingPlugin({ noteId, onNewLinkedNote }: {
+export function NoteLinkWritingPlugin({ noteId, onNewLinkedNote, transformers, canRewriteDraft }: {
   noteId: string;
   onNewLinkedNote: (linkTarget: NoteLinkInsertionTarget) => void;
+  /** The note's markdown transformers: a passage put into the draft is parsed with them. */
+  transformers: Transformer[];
+  /** False for a PIN- or lifecycle-locked draft, which "Compare with draft" must not rewrite. */
+  canRewriteDraft: boolean;
 }) {
   const [editor] = useLexicalComposerContext();
   const { openQuickLookup, quickLookupElement } = useQuickLookupLauncher(noteId);
@@ -30,11 +36,13 @@ export function NoteLinkWritingPlugin({ noteId, onNewLinkedNote }: {
   useEffect(() => editor.registerCommand(OPEN_NOTE_LOOKUP_COMMAND, () => {
     // Command listeners run inside an update, so this is the caret the command was raised at.
     const selection = $getSelection();
-    openQuickLookup($isRangeSelection(selection) && editor.isEditable()
-      ? lexicalLinkInsertionTarget(editor, selection)
-      : null);
+    const writable = $isRangeSelection(selection) && editor.isEditable();
+    openQuickLookup(
+      writable ? lexicalLinkInsertionTarget(editor, selection) : null,
+      writable && canRewriteDraft ? $captureLexicalDraftPassageTarget(editor, selection, transformers) : null,
+    );
     return true;
-  }, COMMAND_PRIORITY_LOW), [editor, openQuickLookup]);
+  }, COMMAND_PRIORITY_LOW), [editor, openQuickLookup, canRewriteDraft, transformers]);
 
   useEffect(() => editor.registerCommand(NEW_LINKED_NOTE_COMMAND, () => {
     const selection = $getSelection();

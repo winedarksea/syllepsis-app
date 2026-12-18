@@ -7,7 +7,10 @@ use tauri::{AppHandle, State};
 use syllepsis_core::app::dto::NoteDto;
 use syllepsis_core::app::duplicate_review::{self as app, DuplicateReviewPair};
 use syllepsis_core::id::NoteId;
-use syllepsis_core::search::wording_difference::{compare_wording, WordingComparison};
+use syllepsis_core::search::wording_difference::{
+    compare_text_wording as core_compare_text_wording, compare_wording, TextWordingComparison,
+    WordingComparison,
+};
 use syllepsis_core::storage::NoteStore;
 
 use crate::book_lock::{lock_book, with_book, with_book_on_worker, OffLockQueryError};
@@ -70,6 +73,20 @@ pub async fn compare_note_wording(
         Ok(Some(compare_wording(&first.body, &second.body)))
     })
     .await
+}
+
+/// Where the words of two texts the writer holds differ: a found passage and their draft ("Compare
+/// with draft"). Both texts come from the client, which already shows them, so no note is read and
+/// no lock applies here; the client offers this only for notes it may show.
+#[tauri::command]
+pub async fn compare_text_wording(
+    own_text: String,
+    other_text: String,
+) -> Result<TextWordingComparison, String> {
+    // Off the IPC thread: aligning two long texts is bounded but not free.
+    tauri::async_runtime::spawn_blocking(move || core_compare_text_wording(&own_text, &other_text))
+        .await
+        .map_err(|error| format!("wording comparison worker failed: {error}"))
 }
 
 /// Keep the pair out of the queue until either note's text changes (a synced dismissal file).

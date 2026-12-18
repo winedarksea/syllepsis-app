@@ -1,0 +1,21 @@
+/* "Compare with draft": the change preview. Additions and removals carry a sign as well as a wash,
+   so they read without color too. */
+.compare-draft-dialog .dr-body { max-height: 38vh; }
+@media (max-width: 960px) {
+  .compare-draft-dialog .dr-body { max-height: 24vh; }
+}
+.compare-draft-notice {
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--sp-2);
+}
+.compare-draft-added {
+  background: color-mix(in srgb, var(--color-secondary) 30%, transparent);
+  color: inherit;
+  text-decoration: none;
+}
+.compare-draft-removed {
+  background: color-mix(in srgb, var(--color-error) 18%, transparent);
+  color: inherit;
+  text-decoration: line-through;
+}

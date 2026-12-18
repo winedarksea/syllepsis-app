@@ -582,7 +582,7 @@ Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.cl
 The external frontend review of 2026-12-13 (f404a19c). Built: per-passage links and Peek, New in category, Notebox row hierarchy, comparison and open questions, text selection in Book View, task handoffs and checklist ticking, source line and annotations, collected reading list. Checked with unit tests and the mocked e2e only: not on the A03s, in WKWebView, or against a real book.
 
 **Review items not built:**
-- **Compare with draft** (p2): put a found passage beside the draft and preview adding or replacing text. Two whole notes can be compared; a passage and a draft cannot.
+- ~~**Compare with draft** (p2)~~: built 2026-12-18; see COMPARE WITH DRAFT below.
 - **Find an existing note from a category** (p3). Nothing can open Search already filtered to a category.
 - **Fiction references** (p5): from a scene, peek at a character's latest timeline entry, map location or voice examples.
 - **Book-and-note links across books**, and a route from a task to research in another book (p9, p10). Deferred since 2026-12-13.
@@ -633,3 +633,10 @@ Built: opening a found passage (Search, Peek, quick lookup, collected list) mark
 
 **Not verified:** on a device, in WKWebView or the Android WebView, or against a real book (unit tests and the mocked e2e only). The second render on landing has not been timed on the A03s.
 **Known misses (fall back to the quote):** a range end inside a `||cloze||` or an `@mention`; a body already holding U+E000/U+E001; any edit to or before the passage since the search; collected entries saved before this change.
+
+# COMPARE WITH DRAFT (2026-12-18, branch search/exact-passage-highlight)
+Built: "Compare with draft…" in the writing lookup (⌘K / Insert ▸ Link, for a passage row) and in its Peek. It is offered only with an editable draft that is not PIN- or lifecycle-locked (`isMergeableNote`), and only for a Peek of an unlocked note. The dialog shows the passage widened to whole lines (or the search's quote or excerpt, with a notice, when the note changed since) beside the draft side: the selection, else the heading section at the caret. Differing words are marked on both sides (core `compare_text_wording`, with a notice past `MAX_ALIGNED_OWN_WORDS`). Its two actions are each previewed first: "Insert passage at cursor" adds the passage and a `From [Note › Heading](link)` paragraph after the caret's block; "Replace selection with passage" puts the passage text in place of the selection. Each is one editor change, undone by one Ctrl/Cmd+Z or the toast's Undo, and refused if the captured text changed. Only autosave writes it.
+
+**Not verified:** on a device, in WKWebView or the Android WebView, or against a real book. Source mode's change and undo rely on `execCommand('insertText')` and are checked only with a jsdom stand-in (no e2e). Edit mode shows the draft as its shown text, not markdown, so marks or links inside the selection are compared as plain words. A replace whose selection spans blocks follows Lexical's paste rules (the first passage block joins the text before the selection).
+
+**Found while testing (pre-existing on main, not fixed):** typing about 170 characters at machine speed in Edit mode trips Lexical 0.45's cascading-update guard ("update listeners are endlessly enqueueing"), which drops the queued updates. The mocked e2e shows it on main with a draft opened from Search. Real typing has not been seen to trigger it, but a fast paste, IME or dictation path might. The likely suspects are the update listeners that run per keystroke (Edit-mode Find while open, autocomplete, the toolbar).

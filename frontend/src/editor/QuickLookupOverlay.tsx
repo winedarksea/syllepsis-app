@@ -29,6 +29,10 @@ export interface QuickLookupOverlayProps {
   onInsertLink: () => void;
   /** False when there is no caret to insert at; inserting is then not offered. */
   canInsertLink: boolean;
+  /** False when the draft may not be rewritten; "Compare with draft" is then not offered. */
+  canCompareWithDraft?: boolean;
+  /** Opens the comparison of a passage option with the draft. */
+  onCompareWithDraft?: (option: QuickLookupOption) => void;
   onSearchByMeaning: () => void;
   onClose: () => void;
 }
@@ -40,7 +44,7 @@ function noMatchesText(query: string, results: QuickLookupResults): string {
 
 export function QuickLookupOverlay({
   query, onQueryChange, results, options, highlightedIndex, onHighlightedIndexChange, highlightedPassageTarget,
-  onPeek, onInsertLink, canInsertLink, onSearchByMeaning, onClose,
+  onPeek, onInsertLink, canInsertLink, canCompareWithDraft = false, onCompareWithDraft, onSearchByMeaning, onClose,
 }: QuickLookupOverlayProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -85,6 +89,17 @@ export function QuickLookupOverlay({
         <button type="button" className="btn" disabled={!highlightedOption} onClick={() => highlightedOption && onPeek(highlightedOption)}>
           Peek
         </button>
+        {canCompareWithDraft && (
+          <button
+            type="button"
+            className="btn"
+            disabled={!highlightedOption?.passage}
+            title={highlightedOption?.passage ? undefined : 'Pick a passage to compare'}
+            onClick={() => highlightedOption?.passage && onCompareWithDraft?.(highlightedOption)}
+          >
+            Compare with draft…
+          </button>
+        )}
         {canInsertLink && (
           <button type="button" className="btn btn--primary" disabled={!highlightedOption} onClick={onInsertLink}>
             {insertLinkLabel(highlightedPassageTarget)}
