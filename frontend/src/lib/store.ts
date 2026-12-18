@@ -127,8 +127,9 @@ interface AppStore extends TasksStoreSlice {
   activeCategory: string | null;
   setActiveCategory: (name: string | null) => void;
 
-  /** Categories Search starts filtered to on its next mount (fresh query, default filters
-   * otherwise); SearchView takes it with `consumeSearchCategoryFilterRequest`. */
+  /** Categories Search starts filtered to (fresh query, default filters otherwise): read on its
+   * next mount, or applied at once if it is showing; SearchView takes it with
+   * `consumeSearchCategoryFilterRequest`. */
   searchCategoryFilterRequest: string[] | null;
   openSearchFilteredToCategories: (categoryNames: string[]) => void;
   /** Clears only the request given: a newer one raised meanwhile stays pending. */

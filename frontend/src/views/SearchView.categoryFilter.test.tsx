@@ -2,7 +2,8 @@
 // query: it wins over a held session, shows the filter as a removable chip, says where typing
 // will search, and is taken once so a later visit starts as before.
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -102,16 +103,30 @@ describe('SearchView opened filtered to a category', () => {
     expect(screen.getByText('Type to search across every note.')).toBeTruthy();
   });
 
-  it('takes the request once: the next visit to Search is unfiltered', async () => {
+  it('takes the request once, under StrictMode too: Back to Search restores the session as left', async () => {
     useStore.getState().openSearchFilteredToCategories(['work']);
-    const firstVisit = render(<SearchView />);
+    const firstVisit = render(<StrictMode><SearchView /></StrictMode>);
+    expect(activeFilterChipNames()).toEqual(['Remove filter: #work']);
     await waitFor(() => expect(useStore.getState().searchCategoryFilterRequest).toBeNull());
+    // The writer clears the filter, then leaves: the session is held without it.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: #work' }));
     firstVisit.unmount();
-    dropHeldListView();
 
     render(<SearchView />);
 
     expect(activeFilterChipNames()).toEqual([]);
     expect(screen.queryByText(TYPE_TO_SEARCH_IN_WORK)).toBeNull();
+  });
+
+  it('applies a request raised while Search is showing, so none lingers for a later visit', async () => {
+    render(<SearchView />);
+    const queryInput = screen.getByPlaceholderText(SEARCH_PLACEHOLDER) as HTMLInputElement;
+    fireEvent.change(queryInput, { target: { value: 'budget' } });
+
+    act(() => useStore.getState().openSearchFilteredToCategories(['work']));
+
+    expect(queryInput.value).toBe('');
+    expect(activeFilterChipNames()).toEqual(['Remove filter: #work']);
+    expect(useStore.getState().searchCategoryFilterRequest).toBeNull();
   });
 });

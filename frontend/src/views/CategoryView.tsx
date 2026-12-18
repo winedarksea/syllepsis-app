@@ -14,7 +14,7 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { compareNotesBy } from '../lib/listSortOrder';
 import { useListSortPreference } from '../lib/listSortPreferenceStore';
-import { categoryHidesItsNotes } from '../lib/categoryVisibility';
+import { categoryHidesItsNotes, categoryKeepsItsNotesOutOfSearch } from '../lib/categoryVisibility';
 import { createNewNoteInCategory } from '../lib/newNoteActions';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { EmptyState } from '../components/EmptyState';
@@ -209,10 +209,13 @@ export function CategoryView() {
   );
 
   // Only this category's name, not its subcategories': the page lists notes tagged with exactly
-  // this category, and Search's category filter matches exact names, so both cover the same notes.
-  // No button with nothing listed: notes this category hides are not searchable either. Its glyph
-  // is not the plain magnifier, which narrow shells already show in the title row for all of Search.
-  const searchButton = editing || notes.length === 0 ? null : (
+  // this name and Search's category filter matches exact names. Search still skips listed notes
+  // that are locked or kept out of search one by one. No button when nothing could match: nothing
+  // listed (notes the category hides are not searchable either), or the category or one above it
+  // keeps its notes out of search. The glyph is not the plain magnifier, which narrow shells
+  // already show in the title row for all of Search.
+  const searchCanMatch = notes.length > 0 && !categoryKeepsItsNotesOutOfSearch(activeCategory, categories);
+  const searchButton = editing || !searchCanMatch ? null : (
     <button
       type="button"
       className="btn btn--ghost btn--icon cv-search-in-category"

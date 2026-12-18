@@ -54,19 +54,18 @@ function focusIsInListOrNowhere(list: HTMLElement | null): boolean {
 }
 
 export function SearchView() {
-  const { openEditor, categories, consumeSearchCategoryFilterRequest } = useStore();
+  const { openEditor, categories, searchCategoryFilterRequest, consumeSearchCategoryFilterRequest } = useStore();
   // "Search in this category" (CategoryView) asks for a fresh search in that category, so it wins
   // over a held session. Peeked here (StrictMode runs initialisers twice), consumed in an effect.
-  const [categoryFilterRequest] = useState(() => useStore.getState().searchCategoryFilterRequest);
-  const [heldAtMount] = useState(() => (categoryFilterRequest ? null : peekHeldSearchSession()));
+  const [categoryFilterRequestAtMount] = useState(() => useStore.getState().searchCategoryFilterRequest);
+  const [heldAtMount] = useState(() => (categoryFilterRequestAtMount ? null : peekHeldSearchSession()));
   const held = heldAtMount?.state ?? null;
-  useEffect(() => {
-    if (categoryFilterRequest) consumeSearchCategoryFilterRequest(categoryFilterRequest);
-  }, [categoryFilterRequest, consumeSearchCategoryFilterRequest]);
 
   const [query, setQuery] = useState(held?.query ?? '');
   const [filters, setFilters] = useState<SearchFilterState>(() => (
-    held?.filters ?? (categoryFilterRequest ? searchFiltersForCategories(categoryFilterRequest) : DEFAULT_SEARCH_FILTERS)
+    held?.filters ?? (categoryFilterRequestAtMount
+      ? searchFiltersForCategories(categoryFilterRequestAtMount)
+      : DEFAULT_SEARCH_FILTERS)
   ));
   // Not held across an editor visit: Back returns to the results, not to an open dialog.
   const [filtersDialogOpen, setFiltersDialogOpen] = useState(false);
@@ -77,6 +76,16 @@ export function SearchView() {
   const filtersDialogId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  // Every request is consumed, so none lingers to filter a later plain visit. One raised while
+  // Search is already showing is applied here; the one read at mount already was.
+  useEffect(() => {
+    if (!searchCategoryFilterRequest) return;
+    consumeSearchCategoryFilterRequest(searchCategoryFilterRequest);
+    if (searchCategoryFilterRequest === categoryFilterRequestAtMount) return;
+    setQuery('');
+    setFilters(searchFiltersForCategories(searchCategoryFilterRequest));
+    searchInputRef.current?.focus();
+  }, [searchCategoryFilterRequest, categoryFilterRequestAtMount, consumeSearchCategoryFilterRequest]);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const highlightedIndexRef = useRef<number>(-1);
   const passageCap = useSearchPassageCap();
