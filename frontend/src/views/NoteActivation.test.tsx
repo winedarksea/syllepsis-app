@@ -72,7 +72,7 @@ describe('note activation in SVG views', () => {
         onSelectNode={onSelectNode}
       />,
     );
-    const svg = container.querySelector('svg')!;
+    const svg = container.querySelector<SVGSVGElement>('svg.gv-svg')!;
 
     fireEvent.pointerDown(svg, { pointerId: 1, clientX: 600, clientY: 360 });
     fireEvent.pointerUp(svg, { pointerId: 1, clientX: 600, clientY: 360 });
@@ -91,7 +91,7 @@ describe('note activation in SVG views', () => {
         onSelectNode={onSelectNode}
       />,
     );
-    const svg = container.querySelector('svg')!;
+    const svg = container.querySelector<SVGSVGElement>('svg.gv-svg')!;
 
     fireEvent.pointerDown(svg, { pointerId: 1, clientX: 170, clientY: 360 });
     fireEvent.pointerUp(svg, { pointerId: 1, clientX: 170, clientY: 360 });
@@ -111,7 +111,7 @@ describe('note activation in SVG views', () => {
         onOpenNote={onOpenNote}
       />,
     );
-    const svg = container.querySelector('svg')!;
+    const svg = container.querySelector<SVGSVGElement>('svg.gv-svg')!;
 
     fireEvent.pointerDown(svg, { pointerId: 1, clientX: 600, clientY: 319 });
     fireEvent.pointerUp(svg, { pointerId: 1, clientX: 600, clientY: 319 });

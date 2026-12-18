@@ -1,4 +1,4 @@
-/* Map marks drawn by GraphCanvas: clusters, edges, nodes. TimelineCanvas reuses the node and
+/* Map marks drawn by GraphCanvas: clusters, edges, nodes (similarity lines are on a canvas). TimelineCanvas reuses the node and
  * edge marks, so GraphView loads this before TimelineCanvas.css. */
 .gv-svg {
   /* Set inline by GraphCanvas (graphMarkScale): keeps labels at their designed screen size. */
@@ -14,7 +14,34 @@
   cursor: grabbing;
 }
 
-.gv-canvas.loading .gv-svg {
+/* The Graph's three stacked layers (GraphCanvas): cluster regions, the similarity-line canvas, then
+   this SVG of edges, titles and notes. Each covers the same box, so one viewBox fit lines them up. */
+.gv-svg--marks {
+  position: relative;
+}
+
+.gv-underlay-svg,
+.gv-similarity-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gv-underlay-svg {
+  --gv-mark-scale: 1;
+}
+
+/* A canvas cannot read CSS variables: the line colour is resolved from this `color`. */
+.gv-similarity-canvas {
+  color: var(--color-secondary);
+}
+
+.gv-canvas.loading .gv-svg,
+.gv-canvas.loading .gv-underlay-svg,
+.gv-canvas.loading .gv-similarity-canvas {
   opacity: 0.54;
   transition: opacity var(--transition-base);
 }
@@ -75,19 +102,6 @@
 .gv-pattern-1 circle { stroke-dasharray: 7 4; }
 .gv-pattern-2 path,
 .gv-pattern-2 circle { stroke-dasharray: 2 4; }
-
-.gv-semantic-edges line {
-  stroke: var(--color-secondary);
-  stroke-width: 0.75;
-  vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-
-.gv-semantic-edges .gv-semantic-edge--dashed {
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
 
 /* Lines and dimming use stroke-opacity and fill-opacity, never opacity: the WebView blends every
    element with an opacity as its own layer, and thousands of them took over 20 s a frame on a

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphCanvas } from './GraphCanvas';
 import { TimelineCanvas } from './TimelineCanvas';
@@ -21,11 +21,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 // A node's on-screen position: its user-space translate through the svg's current meet-fit CTM.
 function nodeClientPoint(container: HTMLElement, nodeIndex = ANCHOR_NODE_INDEX): GraphScreenPoint {
-  const svg = container.querySelector('svg')!;
+  const svg = container.querySelector<SVGSVGElement>('svg.gv-svg')!;
   const transform = container.querySelectorAll('.gv-nodes .gv-node')[nodeIndex].getAttribute('transform')!;
   const [, x, y] = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(transform)!;
   const matrix = meetFitScreenMatrix(parseViewBox(svg.getAttribute('viewBox')), PHONE_GRAPH_CANVAS_RECT);
@@ -89,7 +90,7 @@ function renderGraph() {
       onSelectNode={vi.fn()}
     />,
   );
-  return { ...view, svg: view.container.querySelector('svg')! };
+  return { ...view, svg: view.container.querySelector<SVGSVGElement>('svg.gv-svg')! };
 }
 
 function renderTimeline() {
@@ -103,7 +104,7 @@ function renderTimeline() {
       onOpenNote={vi.fn()}
     />,
   );
-  return { ...view, svg: view.container.querySelector('svg')! };
+  return { ...view, svg: view.container.querySelector<SVGSVGElement>('svg.gv-svg')! };
 }
 
 describe.each([
@@ -160,5 +161,83 @@ describe('timeline camera keeps its SVG viewBox fixed', () => {
     pan(svg, { x: 150, y: 200 }, { x: 250, y: 300 });
 
     expect(svg.getAttribute('viewBox')).toBe(fixedViewBox);
+  });
+});
+
+/** Holds requestAnimationFrame callbacks until the test runs the frame. */
+function installManualAnimationFrames() {
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrameId = 1;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    const id = nextFrameId++;
+    frames.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  return {
+    pendingFrameCount: () => frames.size,
+    runFrame: () => act(() => {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      callbacks.forEach((callback) => callback(performance.now()));
+    }),
+  };
+}
+
+describe('graph camera during a pan', () => {
+  it('applies a frame’s pointer moves together, then lands exactly where the finger lifts', () => {
+    const animationFrames = installManualAnimationFrames();
+    const { container, svg } = renderGraph();
+    const viewBoxBefore = svg.getAttribute('viewBox');
+    const before = nodeClientPoint(container);
+
+    fireEvent.pointerDown(svg, { pointerId: 1, clientX: 150, clientY: 200 });
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 170, clientY: 220 });
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 200, clientY: 250 });
+
+    // Both moves wait for one frame instead of rendering each.
+    expect(svg.getAttribute('viewBox')).toBe(viewBoxBefore);
+    expect(animationFrames.pendingFrameCount()).toBe(1);
+
+    animationFrames.runFrame();
+    const midway = nodeClientPoint(container);
+    expect(midway.x - before.x).toBeCloseTo(50, PIXEL_TOLERANCE_DIGITS);
+    expect(midway.y - before.y).toBeCloseTo(50, PIXEL_TOLERANCE_DIGITS);
+
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 230, clientY: 280 });
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 150 + PAN_DISTANCE_PX, clientY: 200 + PAN_DISTANCE_PX });
+
+    // The lift applies the queued move and the lift point at once, without waiting for a frame.
+    expect(animationFrames.pendingFrameCount()).toBe(0);
+    const after = nodeClientPoint(container);
+    expect(after.x - before.x).toBeCloseTo(PAN_DISTANCE_PX, PIXEL_TOLERANCE_DIGITS);
+    expect(after.y - before.y).toBeCloseTo(PAN_DISTANCE_PX, PIXEL_TOLERANCE_DIGITS);
+  });
+
+  it('zooms a pinch the same whether its steps render one by one or queue within one frame', () => {
+    const animationFrames = installManualAnimationFrames();
+    const pinchViewBox = (frameAfterEachStep: boolean) => {
+      const { container, svg } = renderGraph();
+      const anchor = nodeClientPoint(container);
+      const step = (pointerId: number, clientX: number) => {
+        fireEvent.pointerMove(svg, { pointerId, clientX, clientY: anchor.y });
+        if (frameAfterEachStep) animationFrames.runFrame();
+      };
+      fireEvent.pointerDown(svg, { pointerId: 1, clientX: anchor.x - 40, clientY: anchor.y });
+      fireEvent.pointerDown(svg, { pointerId: 2, clientX: anchor.x + 40, clientY: anchor.y });
+      step(2, anchor.x + 70);
+      step(1, anchor.x - 90);
+      fireEvent.pointerUp(svg, { pointerId: 2, clientX: anchor.x + 70, clientY: anchor.y });
+      fireEvent.pointerUp(svg, { pointerId: 1, clientX: anchor.x - 90, clientY: anchor.y });
+      const viewBox = parseViewBox(svg.getAttribute('viewBox'));
+      cleanup();
+      return viewBox;
+    };
+    const renderedStepByStep = pinchViewBox(true);
+    const queued = pinchViewBox(false);
+    expect(renderedStepByStep.width).toBeLessThan(GRAPH_WIDTH);
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      expect(queued[key]).toBeCloseTo(renderedStepByStep[key], PIXEL_TOLERANCE_DIGITS);
+    }
   });
 });

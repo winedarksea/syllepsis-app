@@ -45,3 +45,18 @@ export function clientDeltaToSvgUser(
 export function midpointOf(first: GraphScreenPoint, second: GraphScreenPoint): GraphScreenPoint {
   return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
 }
+
+/** A graph point read through the rendered camera's CTM, re-expressed for another camera (one with
+ * input still queued). The viewBox keeps the graph's aspect at every zoom, so the meet-fit letterbox
+ * offset is the same for both: (point - camera) × zoom is the same screen offset in each. */
+export function rebaseSvgUserPoint(
+  point: GraphScreenPoint,
+  renderedCamera: { x: number; y: number; zoom: number },
+  targetCamera: { x: number; y: number; zoom: number },
+): GraphScreenPoint {
+  const zoomRatio = renderedCamera.zoom / targetCamera.zoom;
+  return {
+    x: targetCamera.x + (point.x - renderedCamera.x) * zoomRatio,
+    y: targetCamera.y + (point.y - renderedCamera.y) * zoomRatio,
+  };
+}
